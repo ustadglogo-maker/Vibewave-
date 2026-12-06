@@ -21,8 +21,13 @@ function json(data, status = 200, origin = null) {
   return new Response(JSON.stringify(data), { status, headers });
 }
 
+function boundedLimit(raw, fallback, maximum) {
+  const parsed = Number.parseInt(raw || String(fallback), 10);
+  return Number.isFinite(parsed) ? Math.min(Math.max(parsed, 1), maximum) : fallback;
+}
+
 async function publicFeed(env, url) {
-  const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 20), 1), 50);
+  const limit = boundedLimit(url.searchParams.get("limit"), 20, 50);
   const cursor = url.searchParams.get("cursor");
   const mode = url.searchParams.get("feed_mode") || "for_you";
   if (mode !== "for_you") {
@@ -81,7 +86,7 @@ async function publicVideoComments(env, videoId, url) {
   `).bind(videoId).first();
   if (!video) return { error: "Video not found", status: 404 };
 
-  const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 50), 1), 100);
+  const limit = boundedLimit(url.searchParams.get("limit"), 50, 100);
   const cursor = url.searchParams.get("cursor");
   const result = await env.DB.prepare(`
     SELECT c.id, c.body, c.created_at,
