@@ -122,7 +122,7 @@ Read-only Cloudflare D1 queries are now succeeding. The following is observed di
 ### Confirmed schema mismatches / implementation blockers
 
 - D1 has `radio_stations`; the original PostgreSQL source table is `stations`. Existing Worker radio query correctly targets the D1 name, but a future adapter must explicitly map this.
-- D1 `comments` has no `moderation_status`; the current branch Worker feed query filters comments by that missing column and will fail against the inspected database. Do not deploy that Worker version until corrected or a tested schema migration adds the field.
+- D1 `comments` has no `moderation_status`. The branch Worker feed query was corrected to count comments using existing columns, and a Worker test guards against reintroducing the missing-column reference. This only provides an aggregate count; comment moderation/visibility behavior is still not implemented. Do not expose comment creation or moderation until the schema and API behavior are completed.
 - D1 `users` has `role` and `updated_at`, but no `presence_visibility`; it has `account_status`, `is_verified`, `monetization_enabled`, and `wallet_frozen`.
 - D1 `videos` has `media_key`, `media_type`, `thumbnail_key`, `moderation_reason`, `shadow_hidden`, and `view_count`; it does not currently have source audience targeting fields `view_limit`, `audience_gender`, `audience_age_groups`, or `audience_countries`.
 - D1 `admin_action_audit` lacks source fields `actor_type` and `ip_address`.
@@ -134,20 +134,20 @@ This inspection supersedes the earlier note that D1 schema introspection was blo
 
 ## Current Cloudflare implementation blockers
 
-1. Existing D1 introspection returned `SQLITE_AUTH` from the connected Cloudflare API, so the exact deployed D1 columns have not been re-confirmed in this work session.
-2. The draft `0002_feature_schema.sql` is an initial additive scaffold, not a faithful translation of the PostgreSQL source. It changes some source field names/types and omits important source columns/constraints. Do not apply it to production.
-3. Draft `0003_feed_moderation_metadata.sql` must be reconciled with the actual D1 schema and source migrations before use; it may collide with fields already created in the pre-existing D1 database.
-4. The branch Worker feed still lacks full auth context, personalized likes/follows, following-feed authorization, complete pagination semantics, and view-count recording.
-5. No Cloudflare Auth/session/email verification, secure media upload, admin/MFA, or feature API parity has been completed.
+1. The D1 introspection permission issue is resolved. `D1_BASELINE.md` records the exact read-only live schema inventory.
+2. `worker/migrations/0001_core.sql` matches the observed live application schema; it remains a candidate baseline requiring disposable-database Wrangler validation.
+3. Draft `0002_feature_schema.sql` and `0003_feed_moderation_metadata.sql` are not faithful, production-ready migrations. See `SCHEMA_GAP_REGISTER.md`; do not apply them to production.
+4. The Worker feed is a limited public feed only. Full authentication, personalized likes/follows, following-feed authorization, view-count recording and feature APIs remain incomplete.
+5. Cloudflare Auth/session/email verification, secure media upload, admin/MFA and full feature API parity are not implemented.
 
 ## Safe next implementation sequence
 
-1. Obtain read access to inspect actual D1 schema and migration history.
-2. Create a versioned baseline snapshot/mapping of every existing D1 column and index.
-3. Replace the draft schema scaffolds with tested migrations that preserve source field names, types, relationships, unique constraints, indexes, and data semantics.
-4. Implement Cloudflare Auth with secure password hashing, verified email, session rotation/revocation, rate limits, recovery, and admin MFA before exposing registration.
-5. Implement private R2 uploads and signed/authorized media delivery.
-6. Implement every RPC/API behavior used by the current React app.
+1. Read-only D1 introspection is now available. The live table/column/index baseline is recorded in `D1_BASELINE.md`; the exact observed application tables match `worker/migrations/0001_core.sql`.
+2. Complete foreign-key/index/trigger inventory and confirm Wrangler migration-history state. The D1 application schema has 12 tables, while the source has 40 core and 14 control-center tables.
+3. Use `SCHEMA_GAP_REGISTER.md` as the current detailed list of verified schema and behavior mismatches. The feature-schema drafts are not safe to apply.
+4. Validate the existing `0001_core.sql` as a no-op baseline on disposable D1 before adopting Wrangler migration history; never assume the migration table can be seeded without testing.
+5. Implement Cloudflare Auth with verified password-hash compatibility, secure sessions, verified email, rate limits, recovery, and admin MFA before exposing registration.
+6. Implement private R2 uploads and authorized media delivery, then all API behavior used by the current React app.
 7. Build the frontend API/auth adapter and remove Supabase imports only after endpoint coverage exists.
 8. Run migration tests, build, security checks, and end-to-end user/admin flows in staging.
 9. Only after explicit approval, back up and migrate production data, then cut over with rollback retained.
