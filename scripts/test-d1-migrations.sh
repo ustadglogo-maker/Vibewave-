@@ -22,6 +22,9 @@ run_sql cloudflare/migrations/0002_feature_schema.sql
 echo "Applying candidate moderation metadata to disposable D1..."
 run_sql cloudflare/migrations/0003_feed_moderation_metadata.sql
 
+echo "Applying control-plane audit alignment to disposable D1..."
+run_sql cloudflare/migrations/0004_control_plane_audit_alignment.sql
+
 echo "Checking foreign-key definitions and required tables..."
 npx --yes wrangler@4 d1 execute vibewave-production \
   --local \
