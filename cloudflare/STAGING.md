@@ -16,14 +16,10 @@
 
 - Cloudflare Pages project: `vibewave-staging`
 - Pages URL: https://vibewave-staging.pages.dev
-- Direct-upload project created; it currently has no deployment. Git-based Pages connection is blocked by a Cloudflare Pages Git installation error.
-- The existing VibeWave build workflow builds the Cloudflare-enabled frontend, runs all checks, then deploys a preview from `cloudflare-migration` if the token secret is present.
-- To enable the deployment, add a scoped Cloudflare API token as the GitHub Actions repository secret `CLOUDFLARE_API_TOKEN`:
-  1. In Cloudflare, open **My Profile → API Tokens → Create Token**.
-  2. Use a custom token with **Account → Cloudflare Pages → Edit** for this account only.
-  3. In GitHub, open **Settings → Secrets and variables → Actions → New repository secret**.
-  4. Set the name to `CLOUDFLARE_API_TOKEN` and paste the token value there.
-  5. Do not paste the token into chat or commit it. Re-run the **Deploy VibeWave Cloudflare staging frontend** workflow after saving it.
+- Direct-upload deployment is working through the GitHub Actions workflow; Git-based Pages integration remains unnecessary for this staging path.
+- The workflow builds the Cloudflare-enabled frontend, runs unit/schema/migration/live API checks, deploys the staging Worker, then uploads a Pages preview from `cloudflare-migration`.
+- A successful deployment run on 2026-12-06 is recorded at https://github.com/ustadglogo-maker/Vibewave-/actions/runs/47707915793. Its Pages deployment preview was `https://ff6f0835.vibewave-staging.pages.dev`; later commits trigger a fresh preview deployment.
+- The workflow uses the GitHub Actions secret `CLOUDFLARE_API_TOKEN`. Keep it scoped to this Cloudflare account and Pages/Workers deployment permissions. Never paste it into chat or commit it.
 
 ## Database setup
 
