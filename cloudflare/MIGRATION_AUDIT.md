@@ -138,3 +138,10 @@ A read-only execution of the current branch feed SQL against live D1 reproduced 
 - Updated the migration README to reflect that D1 read access is restored and that a migration-history baseline remains unresolved.
 
 No production write, schema migration, Worker deployment, or frontend cutover was performed.
+
+## Automated Worker test coverage added (2026-12-06)
+
+- Added `cloudflare/worker.test.js` using Node's built-in test runner. It covers the D1 health binding, public-feed SQL compatibility with the live comment columns, feed media URL mapping, the intentionally unavailable following feed, and explicit 501 responses for unimplemented API routes.
+- Added `npm run test:worker` and included it in the existing GitHub Actions build workflow.
+- CI now also listens to pushes on `cloudflare-migration`, in addition to main and pull requests to main.
+- The test suite has been committed, but no GitHub Actions run is visible yet for the latest branch commit. Do not treat these tests as passed until the run completes successfully.
