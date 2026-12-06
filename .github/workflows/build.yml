@@ -19,6 +19,13 @@ jobs:
         env:
           VITE_CLOUDFLARE_PUBLIC_READS: 'true'
           VITE_CLOUDFLARE_API_URL: 'https://vibewave-api-staging.chatza.workers.dev'
+      - name: Upload Cloudflare-enabled staging frontend artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vibewave-cloudflare-staging-frontend
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
       - run: npm run test:worker
       - run: npm run test:migrations
       - run: npm run test:staging
