@@ -250,6 +250,9 @@ function AuthPage(){
       setBusy(true)
       try{
         const result=await signInWithEmail({email,password})
+        const {data:accountStatus,error:accountError}=await supabase.rpc('vw_my_account_status')
+        if(accountError)throw accountError
+        if(accountStatus?.status!=='active'){await signOut();throw new Error('This VibeWave account is '+accountStatus?.status+'. Contact support if you believe this is an error.')}
         if(result.user?.app_metadata?.role==='admin'){await startAdminMfa()}
         else if(result.user?.user_metadata?.phone&&!result.user?.phone_confirmed_at){setData(v=>({...v,phone:result.user.user_metadata.phone}));setStep('phone');setMsg('Verify your mobile number to finish signing in.')}
         else{setMsg('You are signed in successfully.');window.location.assign('/app')}
