@@ -199,6 +199,27 @@ export default {
     }
     const url = new URL(request.url);
     try {
+      if (url.pathname === "/_staging/pbkdf2-benchmark" && request.method === "GET" && env.APP_ENV === "staging") {
+        const iterations = Number(url.searchParams.get("iterations") || 100000);
+        if (![10000, 50000, 100000, 310000, 600000].includes(iterations)) {
+          return json({ error: "Unsupported benchmark iteration count" }, 400, origin);
+        }
+        const passwordBytes = new TextEncoder().encode("VibeWave staging benchmark only");
+        const salt = crypto.getRandomValues(new Uint8Array(16));
+        const key = await crypto.subtle.importKey("raw", passwordBytes, "PBKDF2", false, ["deriveBits"]);
+        const started = performance.now();
+        const derived = await crypto.subtle.deriveBits(
+          { name: "PBKDF2", salt, iterations, hash: "SHA-256" },
+          key,
+          256
+        );
+        return json({
+          iterations,
+          elapsed_ms: Number((performance.now() - started).toFixed(2)),
+          derived_bytes: derived.byteLength,
+          benchmark_only: true
+        }, 200, origin);
+      }
       if (url.pathname === "/health" && request.method === "GET") {
         await env.DB.prepare("SELECT 1 AS ok").first();
         return json({ ok: true, service: "vibewave-api", database: "connected", environment: env.APP_ENV || "production" }, 200, origin);
