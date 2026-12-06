@@ -268,3 +268,16 @@ test("media responses allow the exact Cloudflare Pages deployment preview origin
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("access-control-allow-origin"), origin);
 });
+
+test("public settings expose only the documented public allowlist", async () => {
+  const { env, calls } = makeEnv({ rows: [
+    { setting_key: "brand", setting_value: "public-brand" },
+    { setting_key: "support_email", setting_value: "public-email" },
+    { setting_key: "payment_provider_secret", setting_value: "must-not-leak" },
+  ] });
+  const response = await worker.fetch(new Request("https://api.test/api/public/settings"), env);
+  const body = await response.json();
+  assert.deepEqual(Object.keys(body.settings).sort(), ["brand", "support_email"]);
+  assert.match(calls.join(" "), /setting_key IN/);
+  assert.equal(JSON.stringify(body).includes("must-not-leak"), false);
+});
