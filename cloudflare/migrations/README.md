@@ -11,16 +11,17 @@ The current SQL files are an early additive scaffold, not yet a faithful port of
 
 ## Why these are not ready
 
-- The existing D1 database was created before Wrangler migrations were introduced; its migration history and exact schema need a verified baseline.
-- Cloudflare D1 schema introspection returned `SQLITE_AUTH` in the latest connected session, so the actual production columns could not be read.
+- The existing D1 database was created before Wrangler migrations were introduced; no migration-history table was found, so a verified baseline is still required.
+- Read-only D1 introspection is now working. The actual columns are recorded in [SCHEMA_PARITY.md](../SCHEMA_PARITY.md); they confirm that these draft migrations still need reconciliation.
 - The source PostgreSQL migrations include later schema changes, constraints, triggers, RLS policies and security-definer RPC behavior that cannot be replaced by table-only scaffolding.
 
 ## Required validation before production
 
-1. Restore read access for D1 schema introspection and capture `sqlite_master`, `PRAGMA table_info`, indexes, and foreign keys for every existing table.
-2. Generate a reviewed D1 baseline matching all source fields, types, defaults, unique constraints and relationships.
-3. Run the complete migration chain against a disposable D1/SQLite database and verify clean apply, idempotency, foreign keys, and expected indexes.
-4. Back up production D1 and verify a restore before applying any migration.
-5. Apply with Wrangler only after the above checks and explicit production approval.
+1. Complete the read-only inventory of columns, indexes, and foreign keys for every existing table.
+2. Design and review a migration baseline/reconciliation plan for the existing database; do not blindly mark unverified migrations as applied.
+3. Generate reviewed D1 migrations matching source fields, types, defaults, unique constraints, relationships and server-side authorization behavior.
+4. Run the complete migration chain against a disposable D1/SQLite database and verify clean apply, foreign keys, and expected indexes.
+5. Back up production D1 and verify a restore before applying any migration.
+6. Apply with Wrangler only after the above checks and explicit production approval.
 
 No command in this repository should be treated as permission to apply these migrations to production.
