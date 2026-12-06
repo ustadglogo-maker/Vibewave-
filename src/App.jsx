@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState, useRef } from 
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { signUpWithEmail, signInWithEmail, verifyEmailSignup, resendSignupEmail, requestPasswordReset, updateAccountPassword, signOut, sendPhoneOtp, verifyPhoneOtp, verifyAdminAccess, enrollAdminTotp, verifyTotp } from './lib/auth'
 import { supabase } from './lib/supabase'
+import { COUNTRIES, getSelectedCountry, normalizePhoneForCountry } from './lib/countries'
 import { Activity, AudioLines, Bell, CheckCircle2, ChevronRight, CircleUserRound, Clapperboard, Coins, Compass, CreditCard, Crown, Download, Flag, Globe2, Headphones, Heart, Home, ImagePlus, Lock, Menu, MessageCircle, Mic, Music2, Pause, Play, Plus, Radio, Scissors, Search, Settings, ShieldCheck, SkipForward, Sparkles, Sticker, Trash2, TrendingUp, Upload, Video, Volume2, Wallet, WandSparkles, X, Zap } from 'lucide-react'
 
 const PlayerContext = createContext(null)
@@ -214,7 +215,7 @@ function AuthPage(){
   const [mfaQr,setMfaQr]=useState('')
   const [password,setPassword]=useState('')
   const [terms,setTerms]=useState(false)
-  const [country,setCountry]=useState('Nigeria')
+  const [country,setCountry]=useState('NG')
   const [gender,setGender]=useState('')
   const [data,setData]=useState({email:'',username:'',fullName:'',phone:'',dateOfBirth:'',city:'',otp:''})
   useEffect(()=>{if(!supabase)return;let active=true;const handle=(event,session)=>{if(event==='PASSWORD_RECOVERY'){setTab('Forgot password');setStep('reset');setMsg('Choose a new password for your VibeWave account.')}else if(session&&['SIGNED_IN','INITIAL_SESSION'].includes(event)){if(session.user?.app_metadata?.role==='admin')return;window.location.assign('/app')}};supabase.auth.getSession().then(({data})=>{if(active&&data.session)handle('INITIAL_SESSION',data.session)});const {data:{subscription}}=supabase.auth.onAuthStateChange(handle);return ()=>{active=false;subscription.unsubscribe()}},[])
@@ -236,12 +237,13 @@ function AuthPage(){
       const age=(Date.now()-dob.getTime())/(365.2425*24*60*60*1000)
       if(!data.dateOfBirth||!Number.isFinite(dob.getTime())||age<13){setMsg('You must be at least 13 years old to create a VibeWave account.');return}
       if(age>120){setMsg('Please enter a valid date of birth.');return}
-      if(data.phone.trim()&&!/^\+[1-9]\d{7,14}$/.test(data.phone.replace(/[\s()-]/g,''))){setMsg('Enter a valid phone number with country code, for example +2348012345678, or leave it blank for now.');return}
+      let normalizedPhone='';
+      try{normalizedPhone=normalizePhoneForCountry(data.phone,country)}catch(phoneError){setMsg(phoneError.message);return}
       setBusy(true)
       try{
-        await signUpWithEmail({email,password,profile:{username:data.username,fullName:data.fullName,phone:data.phone,country,city:data.city,dateOfBirth:data.dateOfBirth,gender},emailRedirectTo:window.location.origin+'/auth'})
+        await signUpWithEmail({email,password,profile:{username:data.username,fullName:data.fullName,phone:normalizedPhone,country:getSelectedCountry(country)?.name||'Other',city:data.city,dateOfBirth:data.dateOfBirth,gender},emailRedirectTo:window.location.origin+'/auth'})
         setStep('verify')
-        setMsg('Account registration started. Check your email for a confirmation link or 6-digit code. After email confirmation, you will verify your phone by SMS.')
+        setMsg('Account registration started. Check your email for a confirmation link or 6-digit code. Your phone number has been saved with the correct international country code.')
       }catch(err){setMsg(err.message||'Could not create your account. Please try again.')}
       finally{setBusy(false)}
       return
@@ -293,9 +295,9 @@ function AuthPage(){
           {field('Full Name','fullName')}
           {field('Unique Username','username')}
           {field('Email Address','email','email')}
-          {field('Phone with country code (optional for now)','phone','tel',false)}
+          <label className="block text-sm">Phone Number (optional)<div className="mt-1 flex gap-2">{country!=='OTHER'&&<span className="inline-flex shrink-0 items-center rounded-xl border border-white/10 bg-white/5 px-3 text-sm text-purple-200">+{getSelectedCountry(country)?.callingCode||''}</span>}<input className="field min-w-0 flex-1" type="tel" value={data.phone} onChange={e=>update('phone',e.target.value)} placeholder={country==='OTHER'?'+1234567890':'Enter your number without the country code'} autoComplete="tel"/></div><span className="muted mt-1 block text-xs">{country==='OTHER'?'Enter the full international number, including + and country code.':'The selected country code will be added automatically. You may enter a leading zero or paste the full international number.'}</span></label>
           {field('Date of Birth','dateOfBirth','date')}
-          <label className="block text-sm">Country<select className="field mt-1" value={country} onChange={e=>setCountry(e.target.value)}>{['Nigeria','Ghana','Kenya','South Africa','United States','United Kingdom','Canada','India','Other'].map(x=><option key={x}>{x}</option>)}</select></label>
+          <label className="block text-sm">Country<select className="field mt-1" value={country} onChange={e=>setCountry(e.target.value)}><option value="">Select your country</option>{COUNTRIES.map(x=><option key={x.iso} value={x.iso}>{x.name} (+{x.callingCode})</option>)}<option value="OTHER">Other — enter country code manually</option></select></label>
           {field('City','city')}
           <label className="block text-sm">Gender<div className="mt-2 flex gap-4">{['Male','Female','Prefer not to say'].map(x=><label key={x} className="flex items-center gap-2"><input type="radio" name="gender" checked={gender===x} onChange={()=>setGender(x)}/>{x}</label>)}</div></label>
           <label className="block text-sm">Password<div className="mt-1 flex gap-2"><input className="field" type={show?'text':'password'} value={password} onChange={e=>setPassword(e.target.value)} required minLength={8} autoComplete="new-password"/><button type="button" className="rounded-xl bg-white/10 px-3" onClick={()=>setShow(!show)}>{show?'Hide':'Show'}</button></div><span className="muted mt-1 block text-xs">Password strength: {strength} · Minimum 8 characters</span></label>
