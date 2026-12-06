@@ -11,7 +11,7 @@ async function check(path, expectedStatus, validate = () => true) {
 
 await check("/health", 200, (body) =>
   body.ok === true && body.service === "vibewave-api" &&
-  body.database === "connected" && body.environment === "staging"
+  body.database === "connected" && body.media_storage === "connected" && body.environment === "staging"
 );
 await check("/api/public/settings", 200, (body) => body.settings && typeof body.settings === "object");
 await check("/api/radio/stations", 200, (body) => Array.isArray(body.stations));
