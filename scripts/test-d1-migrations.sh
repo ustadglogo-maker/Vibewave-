@@ -57,3 +57,6 @@ fi
 echo "Append-only audit triggers blocked UPDATE and DELETE as expected."
 
 echo "Disposable D1 migration smoke test completed."
+
+echo "Validating isolated staging Worker configuration without deployment..."
+npx --yes wrangler@4 deploy --dry-run --env staging
