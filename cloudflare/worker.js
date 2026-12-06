@@ -33,7 +33,7 @@ async function publicFeed(env, url) {
            v.view_count, v.created_at,
            u.id AS creator_id, u.username, u.full_name, u.avatar_url,
            (SELECT COUNT(*) FROM likes l WHERE l.video_id = v.id) AS like_count,
-           (SELECT COUNT(*) FROM comments c WHERE c.video_id = v.id AND c.moderation_status = 'approved') AS comment_count
+           (SELECT COUNT(*) FROM comments c WHERE c.video_id = v.id) AS comment_count
     FROM videos v
     JOIN users u ON u.id = v.user_id
     WHERE v.moderation_status = 'approved'
