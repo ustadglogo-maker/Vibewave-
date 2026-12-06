@@ -122,3 +122,15 @@ This route depends on the staged D1 moderation metadata migration (`0003_feed_mo
 - Added `GET /api/profiles/:username/videos` with bounded pagination and approved/non-hidden filtering.
 - Added matching frontend adapters and Worker tests for privacy-field exclusion and content visibility.
 - These are branch-only routes. They require staging D1 to have the reviewed feature schema and are not deployed to production.
+
+
+## Frontend read-path integration
+
+The React app now has an opt-in `VITE_CLOUDFLARE_PUBLIC_READS=true` switch. When enabled:
+
+- The For You feed reads from the Cloudflare Worker using cursor pagination.
+- Approved video comments read from the Cloudflare endpoint.
+- Public platform settings read from Cloudflare.
+- Active radio stations read from Cloudflare.
+
+The Following feed and all authenticated writes still use Supabase until Cloudflare session/auth and write endpoints are implemented. The default flag is false, so the existing Render production frontend behavior is unchanged. CI builds both the normal frontend and a Cloudflare-enabled staging variant.
