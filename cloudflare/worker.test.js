@@ -90,9 +90,11 @@ test("CORS preflight allows the existing Render frontend", async () => {
 test("media endpoint rejects keys not referenced by approved videos", async () => {
   const { env } = makeEnv();
   env.DB.prepare = () => ({ bind: () => ({ first: async () => null }) });
+  let mediaReads = 0;
+  env.MEDIA.get = async () => { mediaReads += 1; return null; };
   const response = await worker.fetch(new Request("https://api.test/media/private/file.mp4"), env);
   assert.equal(response.status, 404);
-  assert.equal(env.MEDIA.get ? true : false, true);
+  assert.equal(mediaReads, 0, "R2 must not be queried for an unapproved media key");
 });
 
 test("untrusted origins receive no CORS permission on API responses", async () => {
