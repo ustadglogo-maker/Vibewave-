@@ -219,7 +219,7 @@ function AuthPage(){
   const [country,setCountry]=useState('NG')
   const [gender,setGender]=useState('')
   const [data,setData]=useState({email:'',username:'',fullName:'',phone:'',dateOfBirth:'',city:'',otp:''})
-  useEffect(()=>{if(!supabase)return;let active=true;const handle=(event,session)=>{if(event==='PASSWORD_RECOVERY'){setTab('Forgot password');setStep('reset');setMsg('Choose a new password for your VibeWave account.')}else if(session&&['SIGNED_IN','INITIAL_SESSION'].includes(event)){if(session.user?.app_metadata?.role==='admin')return;window.location.assign('/app')}};supabase.auth.getSession().then(({data})=>{if(active&&data.session)handle('INITIAL_SESSION',data.session)});const {data:{subscription}}=supabase.auth.onAuthStateChange(handle);return ()=>{active=false;subscription.unsubscribe()}},[])
+  useEffect(()=>{if(!supabase)return;let active=true;let adminMfaStarted=false;const handle=(event,session)=>{if(event==='PASSWORD_RECOVERY'){setTab('Forgot password');setStep('reset');setMsg('Choose a new password for your VibeWave account.')}else if(session&&['SIGNED_IN','INITIAL_SESSION'].includes(event)){if(session.user?.app_metadata?.role==='admin'){if(event==='INITIAL_SESSION'&&!adminMfaStarted){adminMfaStarted=true;setTimeout(()=>{if(active)startAdminMfa().catch(err=>{if(active)setMsg(err.message||'Could not start administrator verification.')})},0)}return}window.location.assign('/app')}};const {data:{subscription}}=supabase.auth.onAuthStateChange(handle);return ()=>{active=false;subscription.unsubscribe()}},[])
   const strength=password.length>=12?'Strong':password.length>=8?'Good':'Weak'
   const update=(key,value)=>setData(v=>({...v,[key]:value}))
   const email=data.email.trim().toLowerCase()
@@ -242,9 +242,15 @@ function AuthPage(){
       try{normalizedPhone=normalizePhoneForCountry(data.phone,country)}catch(phoneError){setMsg(phoneError.message);return}
       setBusy(true)
       try{
-        await signUpWithEmail({email,password,profile:{username:data.username,fullName:data.fullName,phone:normalizedPhone,country:getSelectedCountry(country)?.name||'Other',city:data.city,dateOfBirth:data.dateOfBirth,gender},emailRedirectTo:VIBEWAVE_AUTH_REDIRECT})
-        setStep('verify')
-        setMsg('Account registration started. Check your email for a confirmation link or 6-digit code. Your phone number has been saved with the correct international country code.')
+        const signupResult=await signUpWithEmail({email,password,profile:{username:data.username,fullName:data.fullName,phone:normalizedPhone,country:getSelectedCountry(country)?.name||'Other',city:data.city,dateOfBirth:data.dateOfBirth,gender},emailRedirectTo:VIBEWAVE_AUTH_REDIRECT})
+        if(signupResult.alreadyConfirmed){
+          setTab('Login')
+          setStep('form')
+          setMsg('This email is already confirmed on VibeWave. Please sign in instead of registering again.')
+        }else{
+          setStep('verify')
+          setMsg(signupResult.confirmationResent?'This email already has a VibeWave account awaiting confirmation. A fresh confirmation email has been requested. Check your inbox and spam folder.':'Account registration started. Check your email for a confirmation link or 6-digit code. Your phone number has been saved with the correct international country code.')
+        }
       }catch(err){setMsg(err.message||'Could not create your account. Please try again.')}
       finally{setBusy(false)}
       return
