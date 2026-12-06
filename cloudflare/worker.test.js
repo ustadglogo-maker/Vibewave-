@@ -56,7 +56,35 @@ test("feed maps media keys to API URLs", async () => {
   assert.equal(body.data[0].like_count, 2);
 });
 
-test("following feed remains explicitly unavailable until auth exists", async () => {
+
+test("public video comments return approved comments only", async () => {
+  const { env, calls } = makeEnv({ rows: [{
+    id: "comment-1", body: "Welcome", created_at: "2026-12-06T00:00:00Z",
+    author_id: "user-1", username: "creator", full_name: "Creator", avatar_url: null,
+  }] });
+  const response = await worker.fetch(new Request("https://api.test/api/videos/video-1/comments"), env);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.comments[0].body, "Welcome");
+  assert.equal(body.comments[0].author_name, "Creator");
+  assert.match(calls.join("\\n"), /c\\.moderation_status = 'approved'/);
+  assert.match(calls.join("\\n"), /u\\.account_status = 'active'/);
+});
+
+test("public video comments reject malformed video ids", async () => {
+  const { env, calls } = makeEnv();
+  const response = await worker.fetch(new Request("https://api.test/api/videos/%2E%2E/comments"), env);
+  assert.equal(response.status, 400);
+  assert.equal(calls.length, 0);
+});
+
+test("public video comments hide comments for unavailable videos", async () => {
+  const { env } = makeEnv();
+  env.DB.prepare = () => ({ bind: () => ({ first: async () => null }) });
+  const response = await worker.fetch(new Request("https://api.test/api/videos/video-1/comments"), env);
+  assert.equal(response.status, 404);
+});
+\ntest("following feed remains explicitly unavailable until auth exists", async () => {
   const { env } = makeEnv();
   const response = await worker.fetch(new Request("https://api.test/api/feed?feed_mode=following"), env);
   assert.equal(response.status, 501);
