@@ -1,0 +1,116 @@
+# VibeWave schema parity — source-of-truth mapping
+
+**Status: analysis in progress. Do not apply the draft D1 migrations to production yet.**
+
+The Supabase migration files in `supabase/migrations/` are the source of truth for existing feature semantics. This mapping deliberately distinguishes exact source definitions from Cloudflare implementation decisions.
+
+## Verified source schema
+
+### Initial application tables (40)
+
+The initial migration `202612060001_initial_schema.sql` defines:
+
+| Table | Important source fields / relationships |
+|---|---|
+| users | Auth user UUID PK; username, full_name, email, phone, country, city, date_of_birth, gender, avatar_url, cover_url, bio, is_verified, created_at |
+| videos | UUID PK; user_id; media_url; caption; audience JSON; moderation_status; created_at |
+| lives | user_id, title, room_name, status |
+| replays | live_id, media_url |
+| comments | video_id, user_id, body |
+| likes | video_id, user_id; unique(video_id,user_id) |
+| follows | follower_id, followed_id; unique(follower_id,followed_id) |
+| support_payments | from_user, to_user, amount NUMERIC(14,2), currency, status, provider |
+| wallet_transactions | user_id, amount NUMERIC(14,2), currency, kind, status, unique reference |
+| withdrawals | user_id, amount, fee, net_amount, currency, method, status |
+| stations | name, country, stream_url, tier, is_active |
+| ads | owner_id, title, creative_url, status, budget |
+| reports | reporter_id, target_type, target_id UUID, reason, status |
+| strikes | user_id, reason, strike_number |
+| bans | user_id, reason, starts_at, ends_at, permanent |
+| admin_wallet | amount, currency, source, reference |
+| subscriptions | user_id, plan, status, provider, starts_at, ends_at |
+| integrations | unique name, status, public_config JSON |
+| workers | user_id, permissions JSON, active |
+| referrals | referrer_id, referred_id, code, status |
+| chats | title, is_group, created_by |
+| chat_messages | chat_id, sender_id, body, media_url, message_type |
+| data_usage | user_id, bytes_used, source |
+| data_sales | user_id, network, plan, amount, status, provider_reference |
+| data_plans | network, label, size_mb, price, currency, active |
+| templates | owner_id, title, config JSON, status |
+| effects | owner_id, title, config JSON, status |
+| music_library | title, artist, asset_url, license_reference, status |
+| monetization_requests | user_id, status, submitted_at |
+| verification_requests | user_id, id_document_path, status, submitted_at |
+| stories | user_id, media_url, expires_at |
+| events | owner_id, title, starts_at, details JSON |
+| ai_logs | user_id, event_type, outcome, details JSON |
+| ai_detections | target_type, target_id UUID, detector, score, label, action |
+| fake_news_reports | content_url, claim, sources JSON, assessment |
+| stickers | owner_id, asset_url, moderation_status |
+| calls | chat_id, caller_id, call_type, status |
+| coins | id UUID PK, user_id, balance |
+| boosts | user_id, video_id, amount, status |
+| marketplace_products | seller_id, title, description, price, currency, status |
+
+The initial migration enables RLS on all these tables. The Cloudflare replacement must preserve the intended server-side authorization; it must not expose direct browser access to D1.
+
+### Control-center tables (14)
+
+Migration `202612060002_platform_control_center.sql` adds:
+- admin_action_audit (append-only; actor_type, action, target, reason, metadata, IP, timestamp)
+- platform_feature_flags (key, enabled, country_codes, schedule, updated_by)
+- platform_settings (key, JSON value, version, updated_by)
+- approval_queue (category, subject user/id, JSON payload, decision status/reason/actor/timestamps)
+- worker_applications (applicant contact details, position, CV/document paths, motivation, status)
+- worker_compensation (worker, compensation_type, source_key, rate, currency, active)
+- worker_payout_requests (worker, amount, currency, payout_method, payout_details, status/reviewer)
+- integration_configs (platform, enabled, public_config, secret_reference, menu visibility flags)
+- blocked_identifiers (type, hash, reason, permanence, expiry, creator)
+- security_events (user, event, IP, country, device hash, success, details)
+- app_releases (version, minimum_version, update_mode, release notes, publication time)
+- account_appeals (user, ban, reason, status, decision)
+- marketplace_orders (product, buyer, seller, amount, platform_fee, currency, status, payment reference)
+- coin_transactions (user, coin_amount, money_amount, currency, transaction_type, provider/reference, status)
+
+## Later source migrations that change behavior
+
+- `202612060002`: users gain account_status, monetization_enabled, wallet_frozen, presence_visibility; videos gain view_limit, view_count, audience_gender, audience_age_groups, audience_countries, shadow_hidden.
+- `202612060003`: Auth-user creation trigger copies signup metadata into users.
+- `202612060007`: phone_verified plus Auth phone-confirmation synchronization.
+- `202612060008`: private phone_otp_challenges table, service-role only.
+- `202612060009` and `010`: verified-phone uniqueness and restricted self-profile update columns.
+- `202612060011`: MFA AAL2 admin dashboard, user listing and user-action RPCs.
+- `202612060012`: public feed only shows approved, non-hidden videos from active accounts; authenticated like toggle.
+- `202612060013`: active radio stations API semantics.
+- `202612060014` and `015`: private media bucket and secure uploads; pending uploads are not public; approved public media reads only.
+- `202612060016`: wallet activity RPC.
+- `202612060017`: soft user removal and designated admin bootstrap.
+- `202612060018`: pending/approved/rejected comment moderation, real following feed, MFA admin comment moderation.
+- `202612060019`: admin radio station management.
+- `202612060020`–`022`: remote feature flags and enforcement.
+- `202612060023`: authenticated user reports and admin safety queue.
+- `202612060024`: versioned company/platform settings.
+- `202612060025`: active-account enforcement.
+
+## Current Cloudflare implementation blockers
+
+1. Existing D1 introspection returned `SQLITE_AUTH` from the connected Cloudflare API, so the exact deployed D1 columns have not been re-confirmed in this work session.
+2. The draft `0002_feature_schema.sql` is an initial additive scaffold, not a faithful translation of the PostgreSQL source. It changes some source field names/types and omits important source columns/constraints. Do not apply it to production.
+3. Draft `0003_feed_moderation_metadata.sql` must be reconciled with the actual D1 schema and source migrations before use; it may collide with fields already created in the pre-existing D1 database.
+4. The branch Worker feed still lacks full auth context, personalized likes/follows, following-feed authorization, complete pagination semantics, and view-count recording.
+5. No Cloudflare Auth/session/email verification, secure media upload, admin/MFA, or feature API parity has been completed.
+
+## Safe next implementation sequence
+
+1. Obtain read access to inspect actual D1 schema and migration history.
+2. Create a versioned baseline snapshot/mapping of every existing D1 column and index.
+3. Replace the draft schema scaffolds with tested migrations that preserve source field names, types, relationships, unique constraints, indexes, and data semantics.
+4. Implement Cloudflare Auth with secure password hashing, verified email, session rotation/revocation, rate limits, recovery, and admin MFA before exposing registration.
+5. Implement private R2 uploads and signed/authorized media delivery.
+6. Implement every RPC/API behavior used by the current React app.
+7. Build the frontend API/auth adapter and remove Supabase imports only after endpoint coverage exists.
+8. Run migration tests, build, security checks, and end-to-end user/admin flows in staging.
+9. Only after explicit approval, back up and migrate production data, then cut over with rollback retained.
+
+**No production migration or deployment is authorized by this document.**
