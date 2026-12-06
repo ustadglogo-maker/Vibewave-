@@ -258,3 +258,13 @@ test("CORS does not allow lookalike domains outside the VibeWave Pages project",
   }), env);
   assert.equal(response.status, 403);
 });
+
+
+test("media responses allow the exact Cloudflare Pages deployment preview origin", async () => {
+  const { env } = makeEnv();
+  const origin = "https://ff6f0835.vibewave-staging.pages.dev";
+  env.MEDIA.get = async () => ({ body: new Response("video").body, httpMetadata: { contentType: "video/mp4" } });
+  const response = await worker.fetch(new Request("https://api.test/media/clips/a.mp4", { headers: { Origin: origin } }), env);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("access-control-allow-origin"), origin);
+});
