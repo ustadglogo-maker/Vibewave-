@@ -113,3 +113,12 @@ Production Render/Supabase remains the active application. No data migration, Wo
 - Added Worker tests for approved-only visibility, invalid IDs, and unavailable videos.
 
 This route depends on the staged D1 moderation metadata migration (`0003_feed_moderation_metadata.sql`). It is not deployed to production and must not be enabled against the current live D1 schema until that migration has been validated and applied in staging.
+
+
+## Incremental implementation — public creator profiles
+
+- Added `GET /api/profiles/:username` with a strict public-field allowlist. Email, phone, date of birth, password hashes and other private account fields are never selected.
+- Profile counts are calculated server-side for followers, following and approved public videos.
+- Added `GET /api/profiles/:username/videos` with bounded pagination and approved/non-hidden filtering.
+- Added matching frontend adapters and Worker tests for privacy-field exclusion and content visibility.
+- These are branch-only routes. They require staging D1 to have the reviewed feature schema and are not deployed to production.
