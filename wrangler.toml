@@ -1,6 +1,7 @@
 name = "vibewave-api"
 main = "cloudflare/worker.js"
 compatibility_date = "2026-12-06"
+migrations_dir = "cloudflare/migrations"
 
 [vars]
 APP_ENV = "production"
