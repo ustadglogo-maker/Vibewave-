@@ -18,7 +18,12 @@
 - Pages URL: https://vibewave-staging.pages.dev
 - Direct-upload project created; Git-based Pages connection is currently blocked by a Cloudflare Pages Git installation error.
 - A GitHub Actions workflow is ready to build the Cloudflare-enabled frontend and deploy a preview from `cloudflare-migration`.
-- To enable the deployment, add a scoped Cloudflare API token as the GitHub Actions repository secret `CLOUDFLARE_API_TOKEN`. Do not paste the token into chat or commit it. The token needs Cloudflare Pages Edit permission for this account.
+- To enable the deployment, add a scoped Cloudflare API token as the GitHub Actions repository secret `CLOUDFLARE_API_TOKEN`:
+  1. In Cloudflare, open **My Profile → API Tokens → Create Token**.
+  2. Use a custom token with **Account → Cloudflare Pages → Edit** for this account only.
+  3. In GitHub, open **Settings → Secrets and variables → Actions → New repository secret**.
+  4. Set the name to `CLOUDFLARE_API_TOKEN` and paste the token value there.
+  5. Do not paste the token into chat or commit it. Re-run the **Deploy VibeWave Cloudflare staging frontend** workflow after saving it.
 
 ## Database setup
 
