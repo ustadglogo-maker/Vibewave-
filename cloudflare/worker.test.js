@@ -83,7 +83,8 @@ test("public video comments hide comments for unavailable videos", async () => {
   const response = await worker.fetch(new Request("https://api.test/api/videos/video-1/comments"), env);
   assert.equal(response.status, 404);
 });
-\ntest("following feed remains explicitly unavailable until auth exists", async () => {
+
+test("following feed remains explicitly unavailable until auth exists", async () => {
   const { env } = makeEnv();
   const response = await worker.fetch(new Request("https://api.test/api/feed?feed_mode=following"), env);
   assert.equal(response.status, 501);
