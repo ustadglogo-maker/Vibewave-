@@ -281,3 +281,23 @@ test("public settings expose only the documented public allowlist", async () => 
   assert.match(calls.join(" "), /setting_key IN/);
   assert.equal(JSON.stringify(body).includes("must-not-leak"), false);
 });
+
+
+test("public comments require the video creator account to be active", async () => {
+  const { env, calls } = makeEnv();
+  await worker.fetch(new Request("https://api.test/api/videos/video-1/comments"), env);
+  const videoSql = calls.find((sql) => sql.includes("SELECT v.id FROM videos v"));
+  assert.ok(videoSql);
+  assert.match(videoSql, /JOIN users u ON u\.id = v\.user_id/);
+  assert.match(videoSql, /u\.account_status = 'active'/);
+});
+
+test("public media requires the video creator account to be active", async () => {
+  const { env, calls } = makeEnv();
+  env.MEDIA.get = async () => ({ body: new Response("video").body, httpMetadata: { contentType: "video/mp4" } });
+  await worker.fetch(new Request("https://api.test/media/clips/a.mp4"), env);
+  const mediaSql = calls.find((sql) => sql.includes("SELECT 1 AS ok FROM videos v"));
+  assert.ok(mediaSql);
+  assert.match(mediaSql, /JOIN users u ON u\.id = v\.user_id/);
+  assert.match(mediaSql, /u\.account_status = 'active'/);
+});
