@@ -7,12 +7,13 @@ function client() {
   return supabase
 }
 
-export async function signUpWithEmail({ email, password, profile }) {
+export async function signUpWithEmail({ email, password, profile, emailRedirectTo }) {
   const db = client()
   const { data, error } = await db.auth.signUp({
     email: email.trim().toLowerCase(),
     password,
     options: {
+      emailRedirectTo,
       data: {
         username: profile.username?.trim().toLowerCase(),
         full_name: profile.fullName?.trim(),
