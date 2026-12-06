@@ -8,7 +8,8 @@ The current SQL files are an early additive scaffold, not yet a faithful port of
 
 - `0001_core.sql` (in `worker/migrations/`): candidate baseline; it matches the observed live D1 application schema. Validate on disposable D1 before using it to establish Wrangler migration history.
 - `0002_feature_schema.sql`: preliminary feature-table scaffold. Several columns and names are not aligned with the original PostgreSQL definitions. It must be reconciled before use.
-- `0003_feed_moderation_metadata.sql`: preliminary metadata migration. It must first be checked against the actual D1 columns to avoid duplicate-column failures.
+- `0003_feed_moderation_metadata.sql`: preliminary moderation, audience and profile metadata migration; staging only.
+- `0004_control_plane_audit_alignment.sql`: adds source-aligned audit actor/IP metadata, settings updater references, and append-only audit triggers. It depends on the earlier draft feature tables.
 
 ## Why these are not ready
 
@@ -21,7 +22,7 @@ The current SQL files are an early additive scaffold, not yet a faithful port of
 1. Complete the inventory of columns, indexes, and foreign keys for every existing table; read-only table/column/index inspection is already recorded in `D1_BASELINE.md`.
 2. Design and review a migration baseline/reconciliation plan for the existing database; do not blindly mark unverified migrations as applied.
 3. Generate reviewed D1 migrations matching source fields, types, defaults, unique constraints, relationships and server-side authorization behavior.
-4. Run the complete migration chain against a disposable D1/SQLite database and verify clean apply, foreign keys, and expected indexes.
+4. Run the candidate chain (`0001` through `0004`) against a disposable local D1 database. The CI smoke test now does this and checks foreign-key integrity; it is a syntax/integrity gate, not proof of full source parity.
 5. Back up production D1 and verify a restore before applying any migration.
 6. Apply with Wrangler only after the above checks and explicit production approval.
 
