@@ -266,7 +266,7 @@ function AuthPage(){
         if(accountStatus?.status!=='active'){await signOut();throw new Error('This VibeWave account is '+accountStatus?.status+'. Contact support if you believe this is an error.')}
         if(result.user?.app_metadata?.role==='admin'){await startAdminMfa()}
         
-        else{setMsg('You are signed in successfully.');window.location.assign('/app')}
+        else{setMsg('You are signed in successfully.');navigate('/app',{replace:true})}
       }catch(err){setMsg(err.message||'Login failed. Check your email and password.')}
       finally{setBusy(false)}
       return
@@ -279,16 +279,16 @@ function AuthPage(){
     finally{setBusy(false)}
   }
   const verifyAdminMfa=async()=>{if(!/^\d{6}$/.test(mfaCode)){setMsg('Enter the 6-digit authenticator code.');return}setBusy(true);setMsg('');try{await verifyTotp({factorId:mfaFactorId,code:mfaCode});navigate('/admin',{replace:true})}catch(err){setMsg(err.message||'Administrator verification failed.')}finally{setBusy(false)}}
-  const saveNewPassword=async()=>{if(password.length<8){setMsg('New password must contain at least 8 characters.');return}setBusy(true);setMsg('');try{await updateAccountPassword({password});setMsg('Password updated successfully.');window.location.assign('/app')}catch(err){setMsg(err.message||'Could not update your password.')}finally{setBusy(false)}}
+  const saveNewPassword=async()=>{if(password.length<8){setMsg('New password must contain at least 8 characters.');return}setBusy(true);setMsg('');try{await updateAccountPassword({password});setMsg('Password updated successfully.');navigate('/app',{replace:true})}catch(err){setMsg(err.message||'Could not update your password.')}finally{setBusy(false)}}
   const verify=async()=>{
     if(!/^\d{6}$/.test(data.otp.trim())){setMsg('Enter the 6-digit code from your email.');return}
     setBusy(true);setMsg('')
-    try{await verifyEmailSignup({email,token:data.otp});const {data:{user}}=await supabase.auth.getUser();if(user?.app_metadata?.role==='admin'){await startAdminMfa()}else{setMsg('Email verified. Your VibeWave account is ready. Phone verification will be available when SMS delivery is configured.');window.location.assign('/app')}}
+    try{await verifyEmailSignup({email,token:data.otp});const {data:{user}}=await supabase.auth.getUser();if(user?.app_metadata?.role==='admin'){await startAdminMfa()}else{setMsg('Email verified. Your VibeWave account is ready. Phone verification will be available when SMS delivery is configured.');navigate('/app',{replace:true})}}
     catch(err){setMsg(err.message||'The code could not be verified. Check it and try again.')}
     finally{setBusy(false)}
   }
   const sendPhoneCode=async()=>{setBusy(true);setMsg('');try{await sendPhoneOtp({phone:data.phone});setMsg('SMS verification code requested. Check your phone. If no message arrives, confirm the SMS provider is enabled in Supabase.')}catch(err){setMsg(err.message||'Could not send SMS code. Check the SMS provider configuration.')}finally{setBusy(false)}}
-  const confirmPhoneCode=async()=>{setBusy(true);setMsg('');try{await verifyPhoneOtp({token:data.otp});const {data:{user}}=await supabase.auth.getUser();const {data:accountStatus,error:accountError}=await supabase.rpc('vw_my_account_status');if(accountError)throw accountError;if(accountStatus?.status!=='active'){await signOut();throw new Error('This VibeWave account is '+accountStatus?.status+'. Contact support if you believe this is an error.')}if(user?.app_metadata?.role==='admin'){await startAdminMfa()}else{window.location.assign('/app')}}catch(err){setMsg(err.message||'Phone verification failed. Check the code and try again.')}finally{setBusy(false)}}
+  const confirmPhoneCode=async()=>{setBusy(true);setMsg('');try{await verifyPhoneOtp({token:data.otp});const {data:{user}}=await supabase.auth.getUser();const {data:accountStatus,error:accountError}=await supabase.rpc('vw_my_account_status');if(accountError)throw accountError;if(accountStatus?.status!=='active'){await signOut();throw new Error('This VibeWave account is '+accountStatus?.status+'. Contact support if you believe this is an error.')}if(user?.app_metadata?.role==='admin'){await startAdminMfa()}else{navigate('/app',{replace:true})}}catch(err){setMsg(err.message||'Phone verification failed. Check the code and try again.')}finally{setBusy(false)}}
   const resend=async()=>{
     setBusy(true);setMsg('')
     try{await resendSignupEmail({email,redirectTo:VIBEWAVE_AUTH_REDIRECT});setMsg('A new confirmation email has been requested. Check your inbox and spam folder.')}
