@@ -96,11 +96,11 @@ Admin APIs must enforce server-side role and MFA assurance on every request, not
 
 ## Current implementation status
 
-Implemented in the Worker branch: health check, public platform settings, public active radio stations, basic public feed, and approved-media read gate. All other /api routes are currently intentionally unavailable (501). The following feed is also intentionally unavailable until sessions are implemented.
+Implemented and deployed to the isolated staging Worker: D1/R2 health check, public platform settings, public active radio stations, basic public For You feed, approved-only video comments, privacy-safe public creator profiles, profile video lists, and approved-media read gate. Authenticated write routes and all admin routes remain intentionally unavailable (501). The Following feed is intentionally unavailable until sessions are implemented. Live staging smoke tests cover the available routes.
 
 The draft D1 feature schema is not yet a faithful translation of all Supabase migrations. Do not apply it to production. Complete source-to-target schema mapping and test the migration chain against a disposable database before any production schema change.
 
-Production Render/Supabase remains the active application. No data migration, Worker redeployment, or frontend cutover is authorized by this contract.
+Production Render/Supabase remains the active application. The staging Worker is deployed; no production Worker redeployment, production data migration, or frontend cutover has occurred.
 
 
 ## Incremental implementation — public video comments
@@ -112,7 +112,7 @@ Production Render/Supabase remains the active application. No data migration, Wo
 - Added the `cloudflareApi.getVideoComments({ videoId, limit, cursor })` frontend adapter.
 - Added Worker tests for approved-only visibility, invalid IDs, and unavailable videos.
 
-This route depends on the staged D1 moderation metadata migration (`0003_feed_moderation_metadata.sql`). It is not deployed to production and must not be enabled against the current live D1 schema until that migration has been validated and applied in staging.
+This route depends on the staged D1 moderation metadata migration (`0003_feed_moderation_metadata.sql`). It is deployed only to the isolated staging Worker and must not be enabled against the current live production D1 schema until the production migration is separately approved and applied.
 
 
 ## Incremental implementation — public creator profiles
@@ -121,7 +121,7 @@ This route depends on the staged D1 moderation metadata migration (`0003_feed_mo
 - Profile counts are calculated server-side for followers, following and approved public videos.
 - Added `GET /api/profiles/:username/videos` with bounded pagination and approved/non-hidden filtering.
 - Added matching frontend adapters and Worker tests for privacy-field exclusion and content visibility.
-- These are branch-only routes. They require staging D1 to have the reviewed feature schema and are not deployed to production.
+- These routes are deployed to the isolated staging Worker, not production. They require the staged feature schema.
 
 
 ## Frontend read-path integration
