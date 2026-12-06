@@ -39,7 +39,127 @@ function VerificationPage(){const [idType,setIdType]=useState('NIN');const [name
 
 function EarningsPage(){const [msg,setMsg]=useState('');const bars=[['Mon',900],['Tue',1400],['Wed',700],['Thu',1800],['Fri',1200],['Sat',2400],['Sun',1600]];return <><PageHeading title="My Earnings" sub="Sample figures only until verified earning records are connected."/><div className="rounded-2xl bg-gradient-to-br from-purple-800 to-yellow-600 p-6"><p>Total Earnings</p><b className="block text-4xl">₦25,000</b><p className="mt-3 text-sm">Withdrawable Balance</p><b className="text-2xl">₦20,000</b><Link to="/app/wallet" className="mt-4 inline-block rounded-full bg-white px-5 py-3 text-sm font-bold text-purple-900">Withdraw</Link></div><div className="mt-4 grid grid-cols-2 gap-3 xl:grid-cols-4">{[['Support Money','₦10,000'],['Video Views','₦8,000'],['Ads on Videos','₦5,000'],['Referrals','₦2,000']].map(([a,b])=><Card key={a} title={a}><b className="text-2xl text-yellow-300">{b}</b></Card>)}</div><Card title="Earnings per day"><div className="flex h-40 items-end justify-between gap-2">{bars.map(([d,v])=><div key={d} className="flex h-full flex-1 flex-col items-center justify-end gap-2"><div className="w-full rounded-t bg-purple-500" style={{height:(v/2400*100)+'%'}}/><span className="muted text-xs">{d}</span></div>)}</div></Card><Card title="How you earn"><div className="space-y-4 text-sm"><p><b>Support money · 80% creator / 20% USTADg Global Services.</b><br/>A fan sends ₦1,000 and you receive ₦800 after verified payment.</p><p><b>Video views · proposed ₦500 per 1,000 qualified views.</b><br/>10,000 genuine eligible views = ₦5,000 at this example rate. Bot views are excluded.</p><p><b>Ads on your videos · 50% creator / 50% platform.</b><br/>₦2,000 verified ad revenue = ₦1,000 to you.</p><p><b>Referrals · proposed 5%.</b><br/>Earn a configured percentage of a referred user's first eligible payment.</p></div></Card><Card title="Recent Earnings">{[['John supported you ₦1,000 · You got ₦800','Today · Support'],['10,000 qualified views · ₦5,000','Yesterday · Views'],['Ad played 500 times · You earned ₦1,000','Dec 4 · Ads'],['Referral first payment · ₦250','Dec 3 · Referral']].map(([a,b])=><div key={a} className="border-t border-white/10 py-3"><b className="text-sm">{a}</b><p className="muted text-xs">{b}</p></div>)}</Card><Card title="Monetization requirements">{['✓ Verified (Blue Tick)','✓ At least 1,000 followers · You have 1,250','✓ At least 10 videos · You have 12','✓ At least 10,000 views · You have 15,000','✓ No strikes · You have 0'].map(x=><p key={x} className="border-t border-white/10 py-3 text-sm text-green-300">{x}</p>)}<button className="btn-primary mt-3 w-full" onClick={()=>setMsg('Application preview only. A secure submission and admin review service is required; nothing was sent.')}>Apply for Monetization</button>{msg&&<p className="mt-2 text-sm text-yellow-200">{msg}</p>}</Card><Card title="Monthly Creator Fund"><p className="text-sm">Proposed programme: allocate 5% of monthly platform earnings to the ten creators with the most qualified views. Admin must publish distribution weights, eligibility and payout rules first. Example ₦100,000 pool is not a guaranteed earning.</p></Card></>}
 function ReferralPage(){const [msg,setMsg]=useState('');const url='https://vibewave.app/r/john';return <><PageHeading title="Invite & Earn" sub="Example link and figures; referral tracking is not yet connected."/><Card title="Your Invite Link"><b className="break-all text-purple-200">{url}</b><div className="mt-3 flex flex-wrap gap-2"><button className="btn-primary" onClick={()=>navigator.clipboard?.writeText(url).then(()=>setMsg('Copied!')).catch(()=>setMsg('Copy unavailable.'))}>Copy Link</button>{['WhatsApp','Facebook','X','Telegram'].map(x=><button key={x} className="rounded-full bg-white/10 px-3 py-2 text-xs" onClick={()=>setMsg('Share integration requires a configured referral deep link.')}>{x}</button>)}</div>{msg&&<p className="mt-2 text-sm text-yellow-200">{msg}</p>}</Card><div className="grid gap-3 sm:grid-cols-3">{[['Total Invited','45 people'],['Total Earned','₦5,000'],['Pending','₦1,000']].map(([a,b])=><Card key={a} title={a}><b className="text-2xl text-yellow-300">{b}</b></Card>)}</div><Card title="How it works"><p className="text-sm">A unique vibewave.app/r/username link attributes eligible new registrations. If your friend makes their first qualifying wallet funding, subscription or data purchase, you receive the configured bonus. Example: 5% of ₦5,000 = ₦250. Payment confirmation and fraud checks apply.</p></Card><Card title="Monthly Top Referrers">{[['1','Ada','120 invites'],['2','John','98 invites'],['3','Mary','75 invites']].map(([n,a,b])=><p key={n} className="border-t border-white/10 py-3 text-sm"><b>#{n} {a}</b><span className="muted float-right">{b}</span></p>)}<p className="muted text-xs">Proposed top-three prize: one month Premium plus a bonus, subject to published terms.</p></Card><Card title="Referral tree"><p className="text-sm">You → John (Level 1 · proposed 5%) → Mary (Level 2 · proposed 2%).</p><p className="muted mt-2 text-xs">Level-two commissions are only a proposal; legal review, caps and anti-pyramid safeguards are required. Not active.</p></Card></>}
-function ProfilePage(){const [tab,setTab]=useState('Videos');return <><PageHeading title="Your Profile" sub="Preview profile; account information and badges must come from verified user records."/><div className="overflow-hidden rounded-2xl border border-white/10 bg-white/5"><div className="h-36 bg-gradient-to-r from-purple-900 via-purple-600 to-yellow-500"/><div className="px-5 pb-5"><div className="-mt-12 flex items-end justify-between"><div className="grid h-24 w-24 place-items-center rounded-full border-4 border-black bg-purple-800 text-3xl font-black">J</div><button className="rounded-full bg-white/10 px-4 py-2 text-xs">Edit Profile</button></div><h2 className="mt-3 text-2xl font-black">John Okafor <span className="text-blue-400">✓</span></h2><p className="muted text-sm">@john</p><p className="mt-2 text-sm">Creator. Music lover. Sharing good vibes.</p><p className="muted mt-2 text-xs">Port Harcourt, Nigeria · Joined 2026</p><div className="mt-5 grid grid-cols-2 gap-2 text-center sm:grid-cols-5">{[['Followers','1,250'],['Following','500'],['Likes','10K'],['Views','25K'],['Earnings','₦8,000']].map(([a,b])=><div key={a} className="rounded-xl bg-black/20 p-3"><b>{b}</b><span className="muted block text-[10px]">{a}</span></div>)}</div><div className="mt-4 flex flex-wrap gap-2 text-xs"><span className="rounded-full bg-blue-500/15 px-3 py-2 text-blue-300">Verified ✓</span><span className="rounded-full bg-green-500/15 px-3 py-2 text-green-300">Monetized 💰</span><span className="rounded-full bg-yellow-500/15 px-3 py-2 text-yellow-200">Premium 👑</span><span className="rounded-full bg-purple-500/15 px-3 py-2 text-purple-200">Top Creator 🏆</span></div></div></div><div className="mt-5 flex flex-wrap gap-2">{['Videos','Pictures','Replays','Saved','About'].map(x=><button key={x} onClick={()=>setTab(x)} className={'rounded-full px-4 py-2 text-sm '+(tab===x?'bg-wave-purple':'bg-white/5')}>{x}</button>)}</div><Card title={tab}><p className="muted text-sm">{tab==='About'?'Creator profile details and joined date.':tab==='Saved'?'Private bookmarks will appear here after backend integration.':'Your '+tab.toLowerCase()+' appear here after media storage is connected.'}</p></Card><div className="mt-4 grid gap-3 sm:grid-cols-2"><Link className="btn-primary text-center" to="/app/wallet">My Wallet</Link><Link className="rounded-full bg-white/10 px-5 py-3 text-center text-sm" to="/app/earnings">My Earnings</Link><Link className="rounded-full bg-white/10 px-5 py-3 text-center text-sm" to="/app/data">My Data</Link><Link className="rounded-full bg-white/10 px-5 py-3 text-center text-sm" to="/app/verification">Get Verified</Link></div></>}
+function ProfilePage(){
+  const [tab,setTab]=useState('Videos')
+  const [user,setUser]=useState(null)
+  const [profile,setProfile]=useState(null)
+  const [draft,setDraft]=useState({username:'',full_name:'',city:'',bio:'',avatar_url:'',cover_url:'',presence_visibility:'everyone'})
+  const [editing,setEditing]=useState(false)
+  const [loading,setLoading]=useState(true)
+  const [saving,setSaving]=useState(false)
+  const [notice,setNotice]=useState('')
+
+  useEffect(()=>{
+    let active=true
+    const load=async sessionUser=>{
+      if(!sessionUser){if(active){setUser(null);setProfile(null);setLoading(false)}return}
+      setUser(sessionUser)
+      const {data,error}=await supabase.from('users')
+        .select('username,full_name,city,bio,avatar_url,cover_url,presence_visibility,is_verified,phone_verified,created_at')
+        .eq('id',sessionUser.id).maybeSingle()
+      if(!active)return
+      if(error){setNotice(error.message);setLoading(false);return}
+      const row=data||{}
+      setProfile(row)
+      setDraft({
+        username:row.username||sessionUser.user_metadata?.username||'',
+        full_name:row.full_name||sessionUser.user_metadata?.full_name||'',
+        city:row.city||'',
+        bio:row.bio||'',
+        avatar_url:row.avatar_url||'',
+        cover_url:row.cover_url||'',
+        presence_visibility:row.presence_visibility||'everyone',
+      })
+      setLoading(false)
+    }
+    if(!supabase){setLoading(false);return}
+    supabase.auth.getSession().then(({data})=>load(data.session?.user||null))
+    const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{load(session?.user||null)})
+    return ()=>{active=false;subscription.unsubscribe()}
+  },[])
+
+  const change=(key,value)=>setDraft(current=>({...current,[key]:value}))
+  const save=async event=>{
+    event.preventDefault()
+    if(!user||saving)return
+    const username=draft.username.trim().toLowerCase()
+    if(!/^[a-z0-9_]{3,24}$/.test(username)){setNotice('Username must be 3–24 characters using letters, numbers or underscores.');return}
+    if(draft.bio.length>300){setNotice('Your bio must be 300 characters or fewer.');return}
+    for(const key of ['avatar_url','cover_url']){
+      const value=draft[key].trim()
+      if(value){try{const parsed=new URL(value);if(!['https:','http:'].includes(parsed.protocol))throw new Error()}catch{setNotice('Photo and cover links must be valid HTTP or HTTPS URLs.');return}}
+    }
+    setSaving(true);setNotice('')
+    try{
+      const payload={
+        username,
+        full_name:draft.full_name.trim().slice(0,80),
+        city:draft.city.trim().slice(0,80),
+        bio:draft.bio.trim(),
+        avatar_url:draft.avatar_url.trim()||null,
+        cover_url:draft.cover_url.trim()||null,
+        presence_visibility:draft.presence_visibility,
+      }
+      const {data,error}=await supabase.from('users').update(payload).eq('id',user.id)
+        .select('username,full_name,city,bio,avatar_url,cover_url,presence_visibility,is_verified,phone_verified,created_at').single()
+      if(error)throw error
+      setProfile(data);setEditing(false);setNotice('Your profile has been saved.')
+    }catch(error){setNotice(error.message||'Could not save your profile.')}
+    finally{setSaving(false)}
+  }
+
+  if(loading)return <><PageHeading title="Your Profile" sub="Loading your account profile…"/><Card title="Profile"><p className="muted text-sm">Please wait.</p></Card></>
+  if(!user)return <><PageHeading title="Your Profile" sub="Sign in to view and edit your creator profile."/><Card title="Sign in required"><Link className="btn-primary inline-flex" to="/auth">Sign in to VibeWave</Link></Card></>
+  const joined=profile?.created_at?new Date(profile.created_at).toLocaleDateString(undefined,{month:'short',year:'numeric'}):'Recently joined'
+  const initials=(profile?.full_name||user.email||'V').trim().slice(0,1).toUpperCase()
+  return <>
+    <PageHeading title="Your Profile" sub="Manage the public details shown on your VibeWave creator profile."/>
+    <div className="overflow-hidden rounded-2xl border border-white/10 bg-white/5">
+      <div className="relative h-36 bg-gradient-to-r from-purple-950 via-purple-700 to-yellow-600">
+        {profile?.cover_url&&<img src={profile.cover_url} alt="" className="h-full w-full object-cover"/>}
+      </div>
+      <div className="px-5 pb-5">
+        <div className="-mt-12 flex items-end justify-between gap-3">
+          {profile?.avatar_url?<img src={profile.avatar_url} alt="Profile" className="h-24 w-24 rounded-full border-4 border-black bg-zinc-900 object-cover"/>:<div className="grid h-24 w-24 place-items-center rounded-full border-4 border-black bg-purple-800 text-3xl font-black">{initials}</div>}
+          <button className="rounded-full bg-white/10 px-4 py-2 text-xs" onClick={()=>{setNotice('');setEditing(value=>!value)}}>{editing?'Close editor':'Edit Profile'}</button>
+        </div>
+        <h2 className="mt-3 text-2xl font-black">{profile?.full_name||'VibeWave creator'}</h2>
+        <p className="muted text-sm">@{profile?.username||'username-not-set'}</p>
+        {profile?.bio&&<p className="mt-2 text-sm">{profile.bio}</p>}
+        <p className="muted mt-2 text-xs">{[profile?.city,joined].filter(Boolean).join(' · ')}</p>
+        <div className="mt-4 flex flex-wrap gap-2 text-xs">
+          {profile?.is_verified&&<span className="rounded-full bg-blue-500/15 px-3 py-2 text-blue-300">Verified</span>}
+          {profile?.phone_verified&&<span className="rounded-full bg-green-500/15 px-3 py-2 text-green-300">Phone verified</span>}
+          <span className="rounded-full bg-white/10 px-3 py-2 text-zinc-300">{profile?.presence_visibility==='hidden'?'Presence hidden':profile?.presence_visibility==='followers'?'Visible to followers':'Presence visible'}</span>
+        </div>
+      </div>
+    </div>
+    {editing&&<Card title="Edit your profile">
+      <form className="space-y-3" onSubmit={save}>
+        <label className="block text-sm">Username<input className="field mt-1" maxLength={24} value={draft.username} onChange={e=>change('username',e.target.value)} required/></label>
+        <label className="block text-sm">Full name<input className="field mt-1" maxLength={80} value={draft.full_name} onChange={e=>change('full_name',e.target.value)}/></label>
+        <label className="block text-sm">City<input className="field mt-1" maxLength={80} value={draft.city} onChange={e=>change('city',e.target.value)}/></label>
+        <label className="block text-sm">Bio<textarea className="field mt-1" rows="3" maxLength={300} value={draft.bio} onChange={e=>change('bio',e.target.value)} placeholder="Tell people a little about yourself."/></label>
+        <label className="block text-sm">Profile photo URL<input className="field mt-1" type="url" value={draft.avatar_url} onChange={e=>change('avatar_url',e.target.value)} placeholder="https://…"/></label>
+        <label className="block text-sm">Cover photo URL<input className="field mt-1" type="url" value={draft.cover_url} onChange={e=>change('cover_url',e.target.value)} placeholder="https://…"/></label>
+        <label className="block text-sm">Online presence<select className="field mt-1" value={draft.presence_visibility} onChange={e=>change('presence_visibility',e.target.value)}><option value="everyone">Everyone</option><option value="followers">Followers only</option><option value="hidden">Hidden</option></select></label>
+        <button className="btn-primary w-full" type="submit" disabled={saving}>{saving?'Saving…':'Save profile'}</button>
+        <p className="muted text-xs">Profile and cover image uploads will be added with secure media storage. For now, you can use image URLs.</p>
+      </form>
+    </Card>}
+    {notice&&<p className="mt-3 rounded-xl bg-white/5 p-3 text-sm text-purple-200" role="status">{notice}</p>}
+    <div className="mt-5 flex flex-wrap gap-2">{['Videos','Pictures','Replays','Saved','About'].map(x=><button key={x} onClick={()=>setTab(x)} className={'rounded-full px-4 py-2 text-sm '+(tab===x?'bg-wave-purple':'bg-white/5')}>{x}</button>)}</div>
+    <Card title={tab}>
+      <p className="muted text-sm">{tab==='About'?'Your profile details are shown above. Creator verification and monetization badges are displayed only when confirmed by the platform.':tab==='Saved'?'Your private bookmarks will appear here when the saved-content service is connected.':'Your '+tab.toLowerCase()+' will appear here after secure media storage and feed publishing are connected.'}</p>
+    </Card>
+    <div className="mt-4 grid gap-3 sm:grid-cols-2">
+      <Link className="btn-primary text-center" to="/app/wallet">My Wallet</Link>
+      <Link className="rounded-full bg-white/10 px-5 py-3 text-center text-sm" to="/app/earnings">My Earnings</Link>
+      <Link className="rounded-full bg-white/10 px-5 py-3 text-center text-sm" to="/app/data">My Data</Link>
+      <Link className="rounded-full bg-white/10 px-5 py-3 text-center text-sm" to="/app/verification">Get Verified</Link>
+    </div>
+  </>
+}
 function SettingsPage(){const [safe,setSafe]=useState(false);const [typed,setTyped]=useState('');const [password,setPassword]=useState('');const [otp,setOtp]=useState('');const [open,setOpen]=useState(false);const [msg,setMsg]=useState('');return <><PageHeading title="Settings & Privacy" sub="Manage safety and account data."/><Card title="Kids Safe Mode"><p className="muted text-sm">Prioritise family-friendly content, limit comments from strangers and hide live content during configured night hours.</p><button className="mt-3 rounded-full bg-white/10 px-4 py-2 text-sm" onClick={()=>setSafe(!safe)}>Kids Safe Mode: {safe?'ON':'OFF'}</button></Card><Card title="Your data"><button className="rounded-full bg-white/10 px-4 py-2 text-sm" onClick={()=>setMsg('Data export requires identity verification and a secure export job. No file was created.')}>Request My Data</button><p className="muted mt-2 text-xs">Export may include profile, media, chats and earnings, subject to retention law and other users' privacy rights.</p><button className="mt-4 rounded-full bg-white/10 px-4 py-2 text-sm" onClick={()=>setMsg('Deactivation requires verified session and server-side visibility controls. Account remains active.')}>Deactivate Temporarily</button><p className="muted mt-2 text-xs">Temporarily hide your profile and reactivate by signing in, subject to account policy.</p></Card><Card title="Delete My Account"><p className="text-sm text-red-300">Permanent deletion may remove your account, wallet, posts, videos, lives, comments, chats and associated data where legally deletable. This cannot be undone.</p><button className="mt-4 rounded-full border border-red-400/60 px-4 py-2 text-sm text-red-300" onClick={()=>setOpen(!open)}>Delete My Account</button>{open&&<div className="mt-4 space-y-3 rounded-xl border border-red-400/30 p-4"><p className="text-sm">Type DELETE and enter password and verified phone/email OTP.</p><input className="field" value={typed} onChange={e=>setTyped(e.target.value)} placeholder="Type DELETE"/><input className="field" type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="Password"/><input className="field" value={otp} onChange={e=>setOtp(e.target.value)} placeholder="OTP"/><div className="flex gap-2"><button className="rounded-full bg-white/10 px-4 py-2 text-sm" onClick={()=>setOpen(false)}>Cancel</button><button className="rounded-full bg-red-700 px-4 py-2 text-sm" onClick={()=>setMsg(typed==='DELETE'&&password&&otp?'Server-side password and OTP verification required. No data deleted.':'Enter DELETE, password and OTP.')}>Yes, Delete</button></div></div>}</Card>{msg&&<p className="mt-3 text-sm text-yellow-200">{msg}</p>}</>}
 function AIControlPanel(){const [checks,setChecks]=useState({'Fake news':true,'AI-generated media':true,'Deepfake':true,'Nudity':true,'Scam':true,'Hate speech':true,'Copyright':true,'Bot':true,'Child safety':true,'Spam':true});const [level,setLevel]=useState('Normal');const [threshold,setThreshold]=useState('90');const [msg,setMsg]=useState('');return <div className="space-y-4"><Card title="AI status"><b className="text-green-300">AI moderation settings · preview</b><p className="muted mt-1 text-xs">Not a live scanning service. No content is currently scanned by these controls.</p></Card><Card title="Detection controls"><div className="grid gap-2 sm:grid-cols-2">{Object.entries(checks).map(([k,v])=><label key={k} className="flex justify-between rounded-xl bg-white/5 p-3 text-sm">{k}<input type="checkbox" checked={v} onChange={e=>setChecks(p=>({...p,[k]:e.target.checked}))}/></label>)}</div><div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-sm">Sensitivity<select className="field mt-2" value={level} onChange={e=>setLevel(e.target.value)}><option>Low</option><option>Normal</option><option>Strict</option></select></label><label className="text-sm">Auto-block confidence %<input className="field mt-2" type="number" min="50" max="100" value={threshold} onChange={e=>setThreshold(e.target.value)}/></label></div><button className="btn-primary mt-4" onClick={()=>setMsg('Preview settings only. Saving needs protected admin API and audit logs.')}>Save AI settings</button>{msg&&<p className="text-xs text-yellow-200">{msg}</p>}</Card><Card title="AI activity feed"><p className="border-t border-white/10 py-3 text-sm">Example: image queued for safety scan</p><p className="border-t border-white/10 py-3 text-sm">Example: news claim sent for fact-check review</p><p className="border-t border-white/10 py-3 text-sm">Example: repeated comment pattern flagged</p></Card><Card title="Safety rules & reporting"><p className="text-sm">Prohibited content includes nudity and sexual content, graphic violence, drugs, weapons, self-harm promotion, hate, bullying, scams, child exploitation and non-consensual intimate deepfakes. Flagged content needs human escalation, appeals and specialist child-safety procedures. Fake-news decisions need reliable evidence and uncertainty handling. AI-generated labels need confidence and correction paths.</p><p className="muted mt-2 text-xs">No AI can guarantee perfect detection or a scan within two seconds. Automated decisions must be tested, audited and appealable.</p><div className="mt-3 flex flex-wrap gap-2">{['Nude Content','Sexual Content','Violence','Scam','Hate Speech','Bullying','Fake News','AI Fake','Fake Account'].map(x=><span key={x} className="rounded-full bg-white/10 px-3 py-2 text-xs">{x}</span>)}</div></Card><Card title="AI labels and review workflow"><div className="space-y-3 text-sm"><p><b>AI-generated media:</b> label content as human-filmed, AI-assisted/edited or fully AI-generated. Creators declare AI use; labels need confidence and a correction/appeal path.</p><p><b>Fake news:</b> compare claims with multiple reliable current sources. Uncertain claims go to human review; confirmed false claims may receive a fact-check label and source links. Never present an AI guess as fact.</p><p><b>Deepfake and child safety:</b> restrict high-risk suspected content pending specialist review and legally required escalation. Non-consensual intimate deepfakes and child exploitation require urgent handling.</p><p><b>Strike ladder proposal:</b> first confirmed violation: warning and removal; second: 7-day posting restriction; third: permanent account/device enforcement after human review and appeal safeguards.</p><p><b>Planned metrics:</b> fake-news claims, AI-labelled media, deepfakes escalated, scams, hate speech, suspected bots and nudity reports. Not live telemetry.</p></div></Card></div>}
 
