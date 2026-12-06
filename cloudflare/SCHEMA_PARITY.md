@@ -153,3 +153,10 @@ This inspection supersedes the earlier note that D1 schema introspection was blo
 9. Only after explicit approval, back up and migrate production data, then cut over with rollback retained.
 
 **No production migration or deployment is authorized by this document.**
+
+
+## Updated table-name coverage (2026-12-06)
+
+The automated inventory now confirms that all 54 tables in the two Supabase source schema migrations have a Cloudflare D1 table equivalent, with the explicit `stations` → `radio_stations` mapping. The candidate Cloudflare migration chain currently contains six ordered migrations and 63 distinct D1 tables after removing the unused duplicate `admin_feature_flags` table.
+
+This is only table-name coverage. The verified column and behavior differences remain in `SCHEMA_GAP_REGISTER.md`; this result does not authorize production migrations or cutover.
