@@ -269,7 +269,7 @@ export default {
           "cache-control": "public, max-age=300", "x-content-type-options": "nosniff",
         });
         if (object.httpMetadata?.contentDisposition) headers.set("content-disposition", object.httpMetadata.contentDisposition);
-        if (origin && allowedOrigins.has(origin)) { headers.set("access-control-allow-origin", origin); headers.set("vary", "Origin"); }
+        if (isAllowedOrigin(origin)) { headers.set("access-control-allow-origin", origin); headers.set("vary", "Origin"); }
         return new Response(object.body, { headers });
       }
       if (url.pathname.startsWith("/api/")) return json({ error: "API route is not available yet." }, 501, origin);
