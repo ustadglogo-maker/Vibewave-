@@ -177,8 +177,9 @@ async function publicProfileVideos(env, username, url) {
   `).bind(username).first();
   if (!owner) return { error: "Profile not found", status: 404 };
 
-  const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 20), 1), 50);
-  const cursor = url.searchParams.get("cursor");
+  const limit = boundedLimit(url.searchParams.get("limit"), 20, 50);
+  const cursor = parseCursor(url.searchParams.get("cursor"));
+  if (cursor === false) return { error: "Invalid cursor", status: 400 };
   const result = await env.DB.prepare(`
     SELECT id, caption, media_type, media_key, thumbnail_key, view_count, created_at
     FROM videos
