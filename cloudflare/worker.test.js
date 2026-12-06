@@ -238,3 +238,23 @@ test("feed limits page size to fifty", async () => {
   await worker.fetch(new Request("https://api.test/api/feed?limit=500"), env);
   assert.ok(calls.some((sql) => sql.includes("FROM videos v")));
 });
+
+
+test("CORS preflight allows unique Cloudflare Pages deployment preview origins", async () => {
+  const { env } = makeEnv();
+  const origin = "https://ff6f0835.vibewave-staging.pages.dev";
+  const response = await worker.fetch(new Request("https://api.test/api/feed", {
+    method: "OPTIONS", headers: { Origin: origin },
+  }), env);
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get("access-control-allow-origin"), origin);
+});
+
+test("CORS does not allow lookalike domains outside the VibeWave Pages project", async () => {
+  const { env } = makeEnv();
+  const origin = "https://vibewave-staging.pages.dev.attacker.example";
+  const response = await worker.fetch(new Request("https://api.test/api/feed", {
+    method: "OPTIONS", headers: { Origin: origin },
+  }), env);
+  assert.equal(response.status, 403);
+});
