@@ -1,5 +1,6 @@
 import { createContext, useContext, useMemo, useState } from 'react'
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
+import { signUpWithEmail, signInWithEmail, verifyEmailSignup, resendSignupEmail, requestPasswordReset } from './lib/auth'
 import { Activity, AudioLines, Bell, CheckCircle2, ChevronRight, CircleUserRound, Clapperboard, Coins, Compass, CreditCard, Crown, Download, Globe2, Headphones, Heart, Home, ImagePlus, Lock, Menu, MessageCircle, Mic, Music2, Pause, Play, Plus, Radio, Scissors, Search, Settings, ShieldCheck, SkipForward, Sparkles, Sticker, Trash2, TrendingUp, Upload, Video, Volume2, Wallet, WandSparkles, X, Zap } from 'lucide-react'
 
 const PlayerContext = createContext(null)
@@ -56,9 +57,105 @@ function SimplePage({path}){const title=titles[path]||path.split('/').pop();cons
 '/app/how-it-works':['Discover content','Create and share','Build your community','Explore eligible earning features'],
 '/worker':['Assigned tasks','Approvals','Reports','Profile']
 };const items=config[path]||['Overview','Settings','Activity'];return <><PageHeading title={title} sub="The page structure is ready. Connect the required secure services to activate account-specific data and actions."/><div className="grid gap-4 md:grid-cols-2">{items.map((item,i)=><Card key={item} title={item}><p className="muted text-sm">{path==='/app/monetization'?'Eligibility is checked from verified account data.':path==='/app/subscription'?'Payment is not started until a real checkout provider is configured.':'This section is part of the VibeWave foundation.'}</p>{(item.toLowerCase().includes('delete')||item.toLowerCase().includes('invite link')||item.toLowerCase().includes('bio')||item.toLowerCase().includes('language'))&&<input className="field mt-3" value={value} onChange={e=>setValue(e.target.value)} placeholder={item.toLowerCase().includes('delete')?'Type DELETE to confirm': 'Enter '+item.toLowerCase()} />}{item.toLowerCase().includes('data saver')&&<button className="mt-3 rounded-full bg-white/10 px-4 py-2 text-sm" onClick={()=>setStatus(status==='On'?'Off':'On')}>Data saver: {status||'Off'} · Toggle</button>}{item.toLowerCase().includes('upload')&&<input type="file" className="field mt-3" accept="image/*,.pdf"/>}{item.toLowerCase().includes('delete')&&<button className="mt-3 rounded-full border border-red-400/40 px-4 py-2 text-sm text-red-300" onClick={()=>setStatus(value==='DELETE'?'OTP verification is required; no deletion has been performed.':'Type DELETE exactly to continue.')}>Continue securely</button>}{path==='/app/subscription'&&<Link to="/auth" className="mt-3 inline-block text-sm text-purple-300">Sign in to continue</Link>}</Card>)}</div></>}
-function AuthPage(){const [tab,setTab]=useState('Register'),[msg,setMsg]=useState(''),[step,setStep]=useState('form'),[show,setShow]=useState(false),[password,setPassword]=useState(''),[terms,setTerms]=useState(false),[country,setCountry]=useState('Nigeria'),[gender,setGender]=useState('');const strength=password.length>=12?'Strong':password.length>=8?'Good':'Weak';const [data,setData]=useState({});const field=(name,type='text',required=true)=><label className="block text-sm" key={name}>{name}<input required={required} className="field mt-1" type={type} value={data[name]||''} onChange={e=>setData(v=>({...v,[name]:e.target.value}))} placeholder={name}/></label>;return <div className="mx-auto max-w-xl"><PageHeading title="Create Your Account" sub="Join millions on VibeWave."/><Card title={tab}><div className="mb-5 flex flex-wrap gap-2">{['Register','Login','Forgot password'].map(t=><button key={t} onClick={()=>{setTab(t);setStep('form');setMsg('')}} className={'rounded-full px-3 py-2 text-xs '+(tab===t?'bg-wave-purple':'bg-white/5')}>{t}</button>)}</div>{step==='form'?<><div className="mb-4 grid grid-cols-2 gap-2"><button className="rounded-xl border border-white/15 p-3 text-sm" onClick={()=>setMsg('Google sign-in requires OAuth credentials and Supabase provider setup.')}>Google</button><button className="rounded-xl border border-white/15 p-3 text-sm" onClick={()=>setMsg('Email registration selected.')}>Register with Email</button></div><form className="space-y-3" onSubmit={e=>{e.preventDefault();if(tab==='Register'&&!terms){setMsg('Please agree to the Terms, Privacy Policy and Community Guidelines.');return}if(tab==='Register'&&password.length<8){setMsg('Password must contain at least 8 characters.');return}setStep(tab==='Register'?'otp':'done');setMsg(tab==='Register'?'Registration preview. Email and SMS OTP services are required; no account has been created.':'Authentication service is not connected.')}}>{tab==='Register'?<>{field('Full Name')}{field('Unique Username')}{field('Email','email')}{field('Phone with country code')}{field('Date of Birth','date')}<label className="block text-sm">Country<select className="field mt-1" value={country} onChange={e=>setCountry(e.target.value)}>{['Nigeria','Ghana','Kenya','South Africa','United States','United Kingdom','Canada','India','Other'].map(x=><option key={x}>{x}</option>)}</select></label>{field('City')}<label className="block text-sm">Gender<div className="mt-2 flex gap-4">{['Male','Female'].map(x=><label key={x} className="flex items-center gap-2"><input type="radio" name="gender" checked={gender===x} onChange={()=>setGender(x)}/>{x}</label>)}</div></label><label className="block text-sm">Profile Photo<input type="file" accept="image/*" className="field mt-1"/></label><label className="block text-sm">Password<div className="mt-1 flex gap-2"><input className="field" type={show?'text':'password'} value={password} onChange={e=>setPassword(e.target.value)} required/><button type="button" className="rounded-xl bg-white/10 px-3" onClick={()=>setShow(!show)}>{show?'Hide':'Show'}</button></div><span className="muted mt-1 block text-xs">Password strength: {strength} · Minimum 8 characters</span></label><label className="flex gap-2 text-xs"><input type="checkbox" checked={terms} onChange={e=>setTerms(e.target.checked)}/>I agree to Terms, Privacy Policy and Community Guidelines, including No Nude and No Fake News rules.</label></>:tab==='Login'?<>{field('Email or Phone')}{field('Password','password')}</>:field('Email or Phone')}<button className="btn-primary w-full" type="submit">{tab==='Register'?'Create Account':tab==='Login'?'Login':'Send Reset OTP'}</button></form></>:step==='otp'?<div className="space-y-3"><p className="text-sm">Verify your email and phone using the 6-digit codes sent to each.</p>{field('Email OTP')}{field('Phone OTP')}<button className="btn-primary w-full" onClick={()=>setMsg('OTP verification needs the configured email and SMS provider. No account has been verified.')}>Verify both codes</button><button className="text-sm text-purple-300" onClick={()=>setMsg('Resend OTP requires an active OTP service.')}>Resend OTP</button><p className="muted text-xs">Wrong codes should be rejected by the authentication provider; resend cooldown is 30 seconds.</p></div>:<p className="text-sm">Authentication flow preview complete. Supabase Auth must be connected before login or account creation is active.</p>}{msg&&<p className="mt-4 text-sm text-yellow-200">{msg}</p>}</Card><Card title="Your first wave"><div className="grid gap-3 sm:grid-cols-3">{[['Create, Post, Earn','Make and share videos'],['Keep VibeWave Clean','No nude or sexual content'],['AI helps protect you','Safety and fact-check review']].map(([a,b])=><div key={a} className="rounded-xl bg-white/5 p-3"><b className="text-sm">{a}</b><p className="muted mt-1 text-xs">{b}</p></div>)}</div><p className="muted mt-3 text-xs">Age eligibility (13+), DOB validation, username availability, country/city detection, photo moderation and onboarding must be enforced by trusted services before launch.</p></Card></div>}
-
-
+function AuthPage(){
+  const [tab,setTab]=useState('Register')
+  const [step,setStep]=useState('form')
+  const [msg,setMsg]=useState('')
+  const [busy,setBusy]=useState(false)
+  const [show,setShow]=useState(false)
+  const [password,setPassword]=useState('')
+  const [terms,setTerms]=useState(false)
+  const [country,setCountry]=useState('Nigeria')
+  const [gender,setGender]=useState('')
+  const [data,setData]=useState({email:'',username:'',fullName:'',phone:'',dateOfBirth:'',city:'',otp:''})
+  const strength=password.length>=12?'Strong':password.length>=8?'Good':'Weak'
+  const update=(key,value)=>setData(v=>({...v,[key]:value}))
+  const email=data.email.trim().toLowerCase()
+  const field=(name,key,type='text',required=true)=><label className="block text-sm" key={key}>{name}<input required={required} className="field mt-1" type={type} value={data[key]||''} onChange={e=>update(key,e.target.value)} placeholder={name} autoComplete={key==='email'?'email':key==='username'?'username':undefined}/></label>
+  const switchTab=t=>{setTab(t);setStep('form');setMsg('');setBusy(false)}
+  const handleSubmit=async e=>{
+    e.preventDefault()
+    setMsg('')
+    if(busy)return
+    if(tab==='Register'){
+      if(!terms){setMsg('Please agree to the Terms, Privacy Policy and Community Guidelines.');return}
+      if(password.length<8){setMsg('Password must contain at least 8 characters.');return}
+      if(!/^[a-zA-Z0-9_]{3,24}$/.test(data.username.trim())){setMsg('Username must be 3–24 characters and contain only letters, numbers or underscores.');return}
+      const dob=new Date(data.dateOfBirth+'T00:00:00')
+      const age=(Date.now()-dob.getTime())/(365.2425*24*60*60*1000)
+      if(!data.dateOfBirth||!Number.isFinite(dob.getTime())||age<13){setMsg('You must be at least 13 years old to create a VibeWave account.');return}
+      if(age>120){setMsg('Please enter a valid date of birth.');return}
+      if(!/^\\+[1-9]\\d{7,14}$/.test(data.phone.replace(/[\\s()-]/g,''))){setMsg('Enter your phone number with country code, for example +2348012345678.');return}
+      setBusy(true)
+      try{
+        await signUpWithEmail({email,password,profile:{username:data.username,fullName:data.fullName,phone:data.phone,country,city:data.city,dateOfBirth:data.dateOfBirth,gender}})
+        setStep('verify')
+        setMsg('Account registration started. Check your email for the 6-digit verification code. Phone number is saved but SMS verification is not configured yet.')
+      }catch(err){setMsg(err.message||'Could not create your account. Please try again.')}
+      finally{setBusy(false)}
+      return
+    }
+    if(tab==='Login'){
+      setBusy(true)
+      try{
+        await signInWithEmail({email,password})
+        setMsg('You are signed in successfully.')
+        window.location.assign('/app')
+      }catch(err){setMsg(err.message||'Login failed. Check your email and password.')}
+      finally{setBusy(false)}
+      return
+    }
+    setBusy(true)
+    try{
+      await requestPasswordReset({email,redirectTo:window.location.origin+'/auth'})
+      setMsg('If this email belongs to an account, a password reset link has been sent.')
+    }catch(err){setMsg(err.message||'Could not request a password reset.')}
+    finally{setBusy(false)}
+  }
+  const verify=async()=>{
+    if(!/^\\d{6}$/.test(data.otp.trim())){setMsg('Enter the 6-digit code from your email.');return}
+    setBusy(true);setMsg('')
+    try{await verifyEmailSignup({email,token:data.otp});window.location.assign('/app')}
+    catch(err){setMsg(err.message||'The code could not be verified. Check it and try again.')}
+    finally{setBusy(false)}
+  }
+  const resend=async()=>{
+    setBusy(true);setMsg('')
+    try{await resendSignupEmail({email});setMsg('A new verification code has been sent if the address is eligible.')}
+    catch(err){setMsg(err.message||'Could not resend the verification code.')}
+    finally{setBusy(false)}
+  }
+  return <div className="mx-auto max-w-xl">
+    <PageHeading title={tab==='Register'?'Create Your Account':tab==='Login'?'Welcome Back':'Reset Your Password'} sub="Join VibeWave by USTADg Global Services."/>
+    <Card title={step==='verify'?'Verify your email':tab}>
+      {step==='form'&&<div className="mb-5 flex flex-wrap gap-2">{['Register','Login','Forgot password'].map(t=><button key={t} onClick={()=>switchTab(t)} className={'rounded-full px-3 py-2 text-xs '+(tab===t?'bg-wave-purple':'bg-white/5')}>{t}</button>)}</div>}
+      {step==='form'?<form className="space-y-3" onSubmit={handleSubmit}>
+        {tab==='Register'?<>
+          {field('Full Name','fullName')}
+          {field('Unique Username','username')}
+          {field('Email Address','email','email')}
+          {field('Phone with country code','phone','tel')}
+          {field('Date of Birth','dateOfBirth','date')}
+          <label className="block text-sm">Country<select className="field mt-1" value={country} onChange={e=>setCountry(e.target.value)}>{['Nigeria','Ghana','Kenya','South Africa','United States','United Kingdom','Canada','India','Other'].map(x=><option key={x}>{x}</option>)}</select></label>
+          {field('City','city')}
+          <label className="block text-sm">Gender<div className="mt-2 flex gap-4">{['Male','Female','Prefer not to say'].map(x=><label key={x} className="flex items-center gap-2"><input type="radio" name="gender" checked={gender===x} onChange={()=>setGender(x)}/>{x}</label>)}</div></label>
+          <label className="block text-sm">Password<div className="mt-1 flex gap-2"><input className="field" type={show?'text':'password'} value={password} onChange={e=>setPassword(e.target.value)} required minLength={8} autoComplete="new-password"/><button type="button" className="rounded-xl bg-white/10 px-3" onClick={()=>setShow(!show)}>{show?'Hide':'Show'}</button></div><span className="muted mt-1 block text-xs">Password strength: {strength} · Minimum 8 characters</span></label>
+          <label className="flex gap-2 text-xs"><input type="checkbox" checked={terms} onChange={e=>setTerms(e.target.checked)}/>I agree to Terms, Privacy Policy and Community Guidelines, including No Nude and No Fake News rules.</label>
+        </>:tab==='Login'?<>{field('Email Address','email','email')}{<label className="block text-sm">Password<div className="mt-1 flex gap-2"><input className="field" type={show?'text':'password'} value={password} onChange={e=>setPassword(e.target.value)} required autoComplete="current-password"/><button type="button" className="rounded-xl bg-white/10 px-3" onClick={()=>setShow(!show)}>{show?'Hide':'Show'}</button></div></label>}</>:field('Email Address','email','email')}
+        <button className="btn-primary w-full" type="submit" disabled={busy}>{busy?'Please wait…':tab==='Register'?'Create Account':tab==='Login'?'Login':'Send Reset Link'}</button>
+      </form>:<div className="space-y-3">
+        <p className="text-sm">Enter the 6-digit code sent to <b>{email}</b>.</p>
+        <input className="field text-center text-xl tracking-[.4em]" inputMode="numeric" maxLength={6} placeholder="000000" value={data.otp} onChange={e=>update('otp',e.target.value.replace(/\\D/g,'').slice(0,6))}/>
+        <button className="btn-primary w-full" disabled={busy} onClick={verify}>{busy?'Verifying…':'Verify email and continue'}</button>
+        <button className="w-full text-sm text-purple-300" disabled={busy} onClick={resend}>Resend verification code</button>
+        <button className="w-full text-sm muted" onClick={()=>{setStep('form');setMsg('')}}>Back to registration</button>
+        <p className="muted text-xs">Email verification is active. Phone verification by SMS requires an SMS provider and will be added separately.</p>
+      </div>}
+      {msg&&<p className="mt-4 rounded-xl bg-white/5 p-3 text-sm text-yellow-200" role="status">{msg}</p>}
+    </Card>
+    <Card title="Your first wave"><div className="grid gap-3 sm:grid-cols-3">{[['Create, Post, Earn','Make and share videos'],['Keep VibeWave Clean','No nude or sexual content'],['AI helps protect you','Safety and fact-check review']].map(([a,b])=><div key={a} className="rounded-xl bg-white/5 p-3"><b className="text-sm">{a}</b><p className="muted mt-1 text-xs">{b}</p></div>)}</div><p className="muted mt-3 text-xs">Users under 13 are not eligible. Server-side age and identity checks must be completed before public launch. Profile photo upload and phone SMS verification are not active yet.</p></Card>
+  </div>
+}
 function AdminDashboard(){const stats=[['Total Users','24,850'],['Live Now','128'],['Admin Earnings Today','₦184,500'],['Total Data Used','8.4 TB'],['Wallet Funded','₦12.8M'],['Ads Running','34'],['Subscribers','2,410'],['Verified','1,205'],['Workers','18'],['Video Views','1.8M'],['Banned','96'],['Reports','23'],['Fake News Blocked','12']];return <div className="space-y-4"><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{stats.map(([k,v])=><div key={k} className="rounded-xl border border-white/10 bg-white/5 p-3"><p className="muted text-xs">{k}</p><b className="mt-1 block text-xl">{v}</b></div>)}</div><div className="grid gap-3 md:grid-cols-3"><Card title="Revenue · 7 days"><div className="flex h-28 items-end gap-2">{[30,46,38,64,52,82,100].map((v,i)=><div key={i} className="flex-1 rounded-t bg-wave-purple" style={{height:v+'%'}}/>)}</div><p className="muted mt-2 text-xs">Illustrative chart · connect finance events for live values</p></Card><Card title="Users by country"><p className="text-sm">Nigeria 68% · Ghana 12% · Kenya 8% · Other 12%</p><p className="muted mt-2 text-xs">Sample distribution</p></Card><Card title="Earnings by source"><p className="text-sm">Support · Ads · Subscriptions · Verification · Data</p><p className="muted mt-2 text-xs">Connect ledger for accurate totals</p></Card></div><div className="rounded-xl border border-emerald-400/30 bg-emerald-950/30 p-4"><b>AI Insight</b><p className="mt-1 text-sm">AI blocked 12 fake news today.</p><p className="muted mt-1 text-xs">Demonstration insight, not live moderation telemetry.</p></div></div>}
 function AdminWalletPanel(){const rows=[['Support share','20%'],['Creator advertising share','50%'],['Subscriptions','100%'],['Verification','100%'],['User paid ads','100%'],['Data profit + sponsored data','Connected ledger required'],['Platform fees','Connected ledger required']];return <div className="space-y-4"><Card title="Admin Wallet"><p className="muted text-xs">Live balance requires a verified server-side financial ledger.</p><b className="mt-2 block text-3xl">₦0.00</b><div className="mt-4 flex flex-wrap gap-2"><button className="btn-primary" onClick={()=>alert('Connect a verified payout provider and OTP service before withdrawing.')}>Withdraw All</button><button className="rounded-full border border-white/20 px-4 py-2 text-sm" onClick={()=>alert('Partial withdrawal requires a server-verified balance and OTP.')}>Withdraw Partial</button></div></Card><Card title="Earnings breakdown">{rows.map(([k,v])=><div key={k} className="flex justify-between border-b border-white/10 py-3 text-sm"><span>{k}</span><b>{v}</b></div>)}</Card><Card title="Withdrawal history"><p className="muted text-sm">No verified payout records are connected.</p></Card></div>}
 function RemoteFeaturePanel(){const names=['Radio','Live','Videos','Wallet','Subscription','Verification','Referral','Ads','Chat','Data Selling','Templates','Effects','Monetization','AI','Stories','Marketplace','Coins','Video Boost'];const [flags,setFlags]=useState(Object.fromEntries(names.map(n=>[n,true]))),[scope,setScope]=useState('All countries'),[country,setCountry]=useState('Nigeria'),[schedule,setSchedule]=useState(false);return <div className="space-y-4"><Card title="Global feature switches"><div className="grid gap-2 sm:grid-cols-2">{names.map(n=><label key={n} className="flex items-center justify-between rounded-xl bg-white/5 p-3 text-sm">{n}<input type="checkbox" checked={flags[n]} onChange={e=>setFlags(v=>({...v,[n]:e.target.checked}))}/></label>)}</div><p className="muted mt-3 text-xs">Local preview only. Production switches must be read by every API and client from a signed, cached server configuration.</p></Card><Card title="Country targeting & schedule"><select className="field" value={scope} onChange={e=>setScope(e.target.value)}><option>All countries</option><option>One country</option></select>{scope==='One country'&&<select className="field mt-2" value={country} onChange={e=>setCountry(e.target.value)}>{['Nigeria','Ghana','Kenya','USA','UK'].map(c=><option key={c}>{c}</option>)}</select>}<label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={schedule} onChange={e=>setSchedule(e.target.checked)}/> Schedule ON/OFF window</label>{schedule&&<div className="mt-2 grid grid-cols-2 gap-2"><input type="time" className="field" defaultValue="00:00"/><input type="time" className="field" defaultValue="06:00"/></div>}<p className="muted mt-2 text-xs">Target scope: {scope==='One country'?country:'Worldwide'}. Save and scheduling require a protected feature-flag service.</p></Card></div>}
