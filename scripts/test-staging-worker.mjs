@@ -18,6 +18,7 @@ await check("/api/radio/stations", 200, (body) => Array.isArray(body.stations));
 await check("/api/feed", 200, (body) => Array.isArray(body.data) && Array.isArray(body.items));
 await check("/api/profiles/does-not-exist-vw-smoke", 404, (body) => body.error === "Profile not found");
 await check("/api/videos/bad!/comments", 400, (body) => body.error === "Invalid video id");
+await check("/media/vw-staging-smoke-missing-object", 404, (body) => body.error === "Media not found");
 
 
 console.log("VibeWave Cloudflare staging smoke tests passed.");
