@@ -19,4 +19,21 @@ await check("/api/feed", 200, (body) => Array.isArray(body.data) && Array.isArra
 await check("/api/profiles/does-not-exist-vw-smoke", 404, (body) => body.error === "Profile not found");
 await check("/api/videos/bad!/comments", 400, (body) => body.error === "Invalid video id");
 
+
+for (const iterations of [100000, 310000, 600000]) {
+  try {
+    const response = await fetch(new URL(`/_staging/pbkdf2-benchmark?iterations=${iterations}`, base));
+    if (!response.ok) {
+      console.log(`PBKDF2 ${iterations} iterations exceeded or failed the current staging Worker CPU budget (HTTP ${response.status}).`);
+      break;
+    }
+    const result = await response.json();
+    console.log(`PBKDF2 benchmark: ${result.iterations} iterations in ${result.elapsed_ms} ms.`);
+  } catch (error) {
+    console.log(`PBKDF2 benchmark ${iterations} could not complete under current Worker limits: ${error.message}`);
+    break;
+  }
+}
+
 console.log("VibeWave Cloudflare staging smoke tests passed.");
+
