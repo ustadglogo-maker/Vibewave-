@@ -1,0 +1,13 @@
+{
+  "name": "VibeWave",
+  "short_name": "VibeWave",
+  "description": "Watch. Listen. Create. Earn.",
+  "start_url": "/app",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0A0A0A",
+  "theme_color": "#0A0A0A",
+  "icons": [
+    { "src": "/vibewave-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
