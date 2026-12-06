@@ -114,3 +114,17 @@ The next required gate is to validate the SQL migrations against a disposable lo
 A deeper comparison against the original Supabase migration files confirmed that the committed `0002` and `0003` SQL files are preliminary scaffolds, not safe production migrations. They do not yet reproduce every original field, constraint, type, trigger, or authorization rule. The D1 schema introspection attempt in this session returned `SQLITE_AUTH`, so the existing live D1 columns could not be verified. The migration README now explicitly prohibits production application. A detailed source-of-truth inventory and blocker list is in `cloudflare/SCHEMA_PARITY.md`.
 
 No migrations were applied and no production deployment was performed. The correct next gate is to restore D1 read/introspection access, baseline the existing schema, and replace the draft migrations with a faithful, tested migration chain.
+
+## Follow-up live D1 inspection (2026-12-06)
+
+Read-only Cloudflare D1 API access is now working for the selected account. A live `sqlite_master` inventory and `PRAGMA table_info` inspection confirmed 12 application tables: `admin_action_audit`, `auth_attempts`, `auth_sessions`, `comments`, `email_verification_tokens`, `follows`, `likes`, `password_reset_tokens`, `platform_settings`, `radio_stations`, `users`, and `videos`.
+
+Key compatibility findings:
+- The existing D1 database does not contain the 40 source feature tables and 14 control-center tables in full.
+- The D1 schema uses `radio_stations` rather than source `stations`.
+- D1 comments lack `moderation_status`, but the current branch Worker feed query references it. That branch version is therefore not safe to deploy as-is.
+- D1 users lack source `presence_visibility`; D1 videos lack source audience-targeting fields.
+- D1 admin audit lacks source `actor_type` and `ip_address`.
+- No D1 migration-history table was found in the inspected database. Migration baseline/reconciliation is required before enabling Wrangler migrations.
+
+This resolves the earlier `SQLITE_AUTH` inspection blocker. It does not make the draft migrations safe. No production data or schema was changed, and no Worker deployment was performed.
