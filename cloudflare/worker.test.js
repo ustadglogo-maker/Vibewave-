@@ -68,3 +68,38 @@ test("unknown API endpoints do not pretend to be implemented", async () => {
   const response = await worker.fetch(new Request("https://api.test/api/auth/login"), env);
   assert.equal(response.status, 501);
 });
+
+test("CORS preflight rejects an untrusted origin", async () => {
+  const { env } = makeEnv();
+  const response = await worker.fetch(new Request("https://api.test/api/feed", {
+    method: "OPTIONS", headers: { Origin: "https://evil.example" },
+  }), env);
+  assert.equal(response.status, 403);
+  assert.equal(response.headers.get("access-control-allow-origin"), null);
+});
+
+test("CORS preflight allows the existing Render frontend", async () => {
+  const { env } = makeEnv();
+  const response = await worker.fetch(new Request("https://api.test/api/feed", {
+    method: "OPTIONS", headers: { Origin: "https://vibewave-06x2.onrender.com" },
+  }), env);
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get("access-control-allow-origin"), "https://vibewave-06x2.onrender.com");
+});
+
+test("media endpoint rejects keys not referenced by approved videos", async () => {
+  const { env } = makeEnv();
+  env.DB.prepare = () => ({ bind: () => ({ first: async () => null }) });
+  const response = await worker.fetch(new Request("https://api.test/media/private/file.mp4"), env);
+  assert.equal(response.status, 404);
+  assert.equal(env.MEDIA.get ? true : false, true);
+});
+
+test("untrusted origins receive no CORS permission on API responses", async () => {
+  const { env } = makeEnv();
+  const response = await worker.fetch(new Request("https://api.test/health", {
+    headers: { Origin: "https://evil.example" },
+  }), env);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("access-control-allow-origin"), null);
+});
