@@ -95,6 +95,15 @@ Other `/api/*` routes currently return HTTP 501.
 6. Run build, endpoint, security, migration-count, and user-flow tests against a staging environment.
 7. Only after explicit approval, perform final data sync and cutover. Keep Render/Supabase available for rollback until verification passes.
 
+## Work added after the initial audit
+
+- Added `cloudflare/migrations/0002_feature_schema.sql` with additive D1 tables for saved videos, live/replays, wallet/withdrawals/subscriptions, ads/reports, chat/calls, data services, creator tools, safety queues, marketplace and supporting indexes.
+- Added `cloudflare/migrations/0003_feed_moderation_metadata.sql` for comment moderation state, audience metadata, phone verification and profile presence settings.
+- Configured Wrangler to discover migrations in `cloudflare/migrations`.
+- Updated the branch copy of `cloudflare/worker.js` so the public feed returns the creator/media/count fields expected by the existing feed UI. Following feed is explicitly unavailable until authenticated sessions are implemented.
+
+These migrations are **committed but not applied**. The Worker update is **committed to the migration branch but not deployed**. No production D1 data or live application was changed.
+
 ## Current milestone
 
-This commit is an audit only. It does not claim that the migration or any missing API is complete.
+The next required gate is to validate the SQL migrations against a disposable local D1/SQLite database, then apply them to the Cloudflare target only after backup and schema verification. Authentication and the frontend still use Supabase; this migration remains incomplete.
