@@ -38,7 +38,7 @@ Security invariants: password hashes must use a reviewed password-hashing constr
 | direct users table | GET/PATCH /api/users/me | Signed-in owner; strict writable-field allowlist |
 | direct videos table | GET /api/users/:userId/videos | Public approved content; owner may view own pending items |
 | Supabase Storage upload | POST /api/media/upload-url and POST /api/media/complete | Signed-in owner; private R2 object; size/type checks; moderation state |
-| Supabase Storage signed/public read | GET /media/:key | Only approved public media or separately authorized owner/admin |
+| Supabase Storage signed/public read | GET /media/:key | Only approved public media from active creators or separately authorized owner/admin |
 
 Feed response contract must preserve the UI's expected creator identity, caption, media and thumbnail URLs, counts, creation time, pagination cursor, and signed-in like/follow state. A public feed must never reveal pending, rejected, shadow-hidden, or inactive-account content. Following feed requires a valid session and must be filtered to followed creators.
 
