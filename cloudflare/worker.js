@@ -33,7 +33,7 @@ async function publicFeed(env, url) {
            v.view_count, v.created_at,
            u.id AS creator_id, u.username, u.full_name, u.avatar_url,
            (SELECT COUNT(*) FROM likes l WHERE l.video_id = v.id) AS like_count,
-           (SELECT COUNT(*) FROM comments c WHERE c.video_id = v.id) AS comment_count
+           (SELECT COUNT(*) FROM comments c WHERE c.video_id = v.id AND c.moderation_status = 'approved') AS comment_count
     FROM videos v
     JOIN users u ON u.id = v.user_id
     WHERE v.moderation_status = 'approved'
@@ -69,6 +69,48 @@ async function publicFeed(env, url) {
   };
 }
 
+
+async function publicVideoComments(env, videoId, url) {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(videoId)) {
+    return { error: "Invalid video id", status: 400 };
+  }
+  const video = await env.DB.prepare(`
+    SELECT id FROM videos
+    WHERE id = ? AND moderation_status = 'approved' AND shadow_hidden = 0
+    LIMIT 1
+  `).bind(videoId).first();
+  if (!video) return { error: "Video not found", status: 404 };
+
+  const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 50), 1), 100);
+  const cursor = url.searchParams.get("cursor");
+  const result = await env.DB.prepare(`
+    SELECT c.id, c.body, c.created_at,
+           u.id AS author_id, u.username, u.full_name, u.avatar_url
+    FROM comments c
+    JOIN users u ON u.id = c.user_id
+    WHERE c.video_id = ?
+      AND c.moderation_status = 'approved'
+      AND u.account_status = 'active'
+      AND (? IS NULL OR c.created_at < ?)
+    ORDER BY c.created_at DESC
+    LIMIT ?
+  `).bind(videoId, cursor, cursor, limit).all();
+
+  const comments = (result.results || []).map((comment) => ({
+    id: comment.id,
+    body: comment.body,
+    created_at: comment.created_at,
+    author_id: comment.author_id,
+    author_name: comment.full_name || comment.username || "VibeWave user",
+    username: comment.username,
+    avatar_url: comment.avatar_url,
+  }));
+  return {
+    comments,
+    next_cursor: comments.length === limit ? comments[comments.length - 1].created_at : null,
+  };
+}
+
 export default {
   async fetch(request, env) {
     const origin = request.headers.get("Origin");
@@ -100,6 +142,11 @@ export default {
         return json({ stations: result.results || [] }, 200, origin);
       }
       if (url.pathname === "/api/feed" && request.method === "GET") { const feed = await publicFeed(env, url); return json(feed, feed.status || 200, origin); }
+      const commentsMatch = url.pathname.match(/^\\/api\\/videos\\/([^/]+)\\/comments$/);
+      if (commentsMatch && request.method === "GET") {
+        const result = await publicVideoComments(env, commentsMatch[1], url);
+        return json(result, result.status || 200, origin);
+      }
       if (url.pathname.startsWith("/media/") && request.method === "GET") {
         const key = decodeURIComponent(url.pathname.slice("/media/".length));
         if (!key || key.includes("..") || key.startsWith("/")) return json({ error: "Invalid media key" }, 400, origin);
