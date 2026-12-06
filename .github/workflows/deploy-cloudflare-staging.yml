@@ -41,14 +41,11 @@ jobs:
           retention-days: 7
       - name: Deploy preview to Cloudflare Pages
         if: ${{ env.CF_API_TOKEN != '' }}
-        uses: cloudflare/pages-action@v1
+        uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: "8f6927d6a26a8dc4ae336e7aff7ad25c"
-          projectName: "vibewave-staging"
-          directory: "dist"
-          gitHubToken: ${{ secrets.GITHUB_TOKEN }}
-          branch: "cloudflare-migration"
+          command: pages deploy dist --project-name=vibewave-staging --branch=cloudflare-migration
       - name: Explain skipped Pages deployment
         if: ${{ env.CF_API_TOKEN == '' }}
         run: echo "Build succeeded; add the CLOUDFLARE_API_TOKEN GitHub Actions secret to enable Pages preview deployment."
