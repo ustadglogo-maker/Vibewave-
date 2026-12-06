@@ -7,6 +7,7 @@ import { Activity, AudioLines, Bell, CheckCircle2, ChevronRight, CircleUserRound
 
 const PlayerContext = createContext(null)
 const purple = '#6D28D9'
+const VIBEWAVE_AUTH_REDIRECT = 'https://vibewave-06x2.onrender.com/auth'
 const appLinks = [
   ['/app','Home',Home],['/app/live','Live',Video],['/app/create','Create',Plus],['/app/radio','Radio',Radio],['/app/chat','Chat',MessageCircle],['/app/interactions','Engage',Heart],['/app/replays','Replays',Play],['/app/support','Support',Coins],['/app/wallet','Wallet',Wallet],['/app/earnings','Earnings',TrendingUp],['/app/referrals','Referrals',Globe2],['/app/profile','Profile',CircleUserRound],['/app/settings','Settings',Settings]
 ]
@@ -241,7 +242,7 @@ function AuthPage(){
       try{normalizedPhone=normalizePhoneForCountry(data.phone,country)}catch(phoneError){setMsg(phoneError.message);return}
       setBusy(true)
       try{
-        await signUpWithEmail({email,password,profile:{username:data.username,fullName:data.fullName,phone:normalizedPhone,country:getSelectedCountry(country)?.name||'Other',city:data.city,dateOfBirth:data.dateOfBirth,gender},emailRedirectTo:window.location.origin+'/auth'})
+        await signUpWithEmail({email,password,profile:{username:data.username,fullName:data.fullName,phone:normalizedPhone,country:getSelectedCountry(country)?.name||'Other',city:data.city,dateOfBirth:data.dateOfBirth,gender},emailRedirectTo:VIBEWAVE_AUTH_REDIRECT})
         setStep('verify')
         setMsg('Account registration started. Check your email for a confirmation link or 6-digit code. Your phone number has been saved with the correct international country code.')
       }catch(err){setMsg(err.message||'Could not create your account. Please try again.')}
@@ -264,7 +265,7 @@ function AuthPage(){
     }
     setBusy(true)
     try{
-      await requestPasswordReset({email,redirectTo:window.location.origin+'/auth'})
+      await requestPasswordReset({email,redirectTo:VIBEWAVE_AUTH_REDIRECT})
       setMsg('If this email belongs to an account, a password reset link has been sent.')
     }catch(err){setMsg(err.message||'Could not request a password reset.')}
     finally{setBusy(false)}
@@ -282,7 +283,7 @@ function AuthPage(){
   const confirmPhoneCode=async()=>{setBusy(true);setMsg('');try{await verifyPhoneOtp({token:data.otp});const {data:{user}}=await supabase.auth.getUser();const {data:accountStatus,error:accountError}=await supabase.rpc('vw_my_account_status');if(accountError)throw accountError;if(accountStatus?.status!=='active'){await signOut();throw new Error('This VibeWave account is '+accountStatus?.status+'. Contact support if you believe this is an error.')}if(user?.app_metadata?.role==='admin'){await startAdminMfa()}else{window.location.assign('/app')}}catch(err){setMsg(err.message||'Phone verification failed. Check the code and try again.')}finally{setBusy(false)}}
   const resend=async()=>{
     setBusy(true);setMsg('')
-    try{await resendSignupEmail({email});setMsg('A new verification code has been sent if the address is eligible.')}
+    try{await resendSignupEmail({email,redirectTo:VIBEWAVE_AUTH_REDIRECT});setMsg('A new confirmation email has been requested. Check your inbox and spam folder.')}
     catch(err){setMsg(err.message||'Could not resend the verification code.')}
     finally{setBusy(false)}
   }
@@ -305,10 +306,11 @@ function AuthPage(){
         </>:tab==='Login'?<>{field('Email Address','email','email')}{<label className="block text-sm">Password<div className="mt-1 flex gap-2"><input className="field" type={show?'text':'password'} value={password} onChange={e=>setPassword(e.target.value)} required autoComplete="current-password"/><button type="button" className="rounded-xl bg-white/10 px-3" onClick={()=>setShow(!show)}>{show?'Hide':'Show'}</button></div></label>}</>:field('Email Address','email','email')}
         <button className="btn-primary w-full" type="submit" disabled={busy}>{busy?'Please wait…':tab==='Register'?'Create Account':tab==='Login'?'Login':'Send Reset Link'}</button>
       </form>:step==='phone'?<div className="space-y-3"><p className="text-sm">Verify this mobile number to complete registration:</p><b>{data.phone}</b><button className="btn-primary w-full" disabled={busy} onClick={sendPhoneCode}>{busy?'Sending…':'Send SMS verification code'}</button><input className="field text-center text-xl tracking-[.4em]" inputMode="numeric" maxLength={6} placeholder="000000" value={data.otp} onChange={e=>update('otp',e.target.value.replace(/\D/g,'').slice(0,6))}/><button className="btn-primary w-full" disabled={busy} onClick={confirmPhoneCode}>{busy?'Verifying…':'Verify phone and continue'}</button><p className="muted text-xs">SMS delivery requires an active provider configured under Supabase Authentication → Providers → Phone. The code is generated and verified by Supabase Auth.</p></div>:step==='reset'?<div className="space-y-3"><p className="text-sm">Enter a new password for your account.</p><label className="block text-sm">New password<input className="field mt-1" type="password" value={password} onChange={e=>setPassword(e.target.value)} minLength={8} autoComplete="new-password"/></label><button className="btn-primary w-full" disabled={busy} onClick={saveNewPassword}>{busy?'Saving…':'Update password'}</button></div>:<div className="space-y-3">
-        <p className="text-sm">Enter the 6-digit code sent to <b>{email}</b>.</p>
-        <input className="field text-center text-xl tracking-[.4em]" inputMode="numeric" maxLength={6} placeholder="000000" value={data.otp} onChange={e=>update('otp',e.target.value.replace(/\D/g,'').slice(0,6))}/>
-        <button className="btn-primary w-full" disabled={busy} onClick={verify}>{busy?'Verifying…':'Verify email and continue'}</button>
-        <button className="w-full text-sm text-purple-300" disabled={busy} onClick={resend}>Resend verification code</button>
+        <p className="text-sm">We sent a secure confirmation link to <b>{email}</b>. Open that email and tap the confirmation link. You will return to VibeWave and your account will be activated automatically.</p>
+        <p className="muted text-xs">If your email also contains a 6-digit code, you can enter it below instead.</p>
+        <input className="field text-center text-xl tracking-[.4em]" inputMode="numeric" maxLength={6} placeholder="6-digit code (if provided)" value={data.otp} onChange={e=>update('otp',e.target.value.replace(/\D/g,'').slice(0,6))}/>
+        <button className="btn-primary w-full" disabled={busy||data.otp.trim().length!==6} onClick={verify}>{busy?'Verifying…':'Verify with code'}</button>
+        <button className="w-full text-sm text-purple-300" disabled={busy} onClick={resend}>Resend confirmation email</button>
         <button className="w-full text-sm muted" onClick={()=>{setStep('form');setMsg('')}}>Back to registration</button>
         <p className="muted text-xs">Email verification is required to activate your account. Phone verification is optional and is not needed to continue registration.</p>
       </div>}
