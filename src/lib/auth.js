@@ -145,3 +145,29 @@ export async function updateAccountPassword({ password }) {
   if (error) throw error
   return data
 }
+
+
+export async function sendPhoneOtp({ phone }) {
+  const db = client()
+  const normalizedPhone = String(phone || '').replace(/[\\s()-]/g, '')
+  if (!/^\\+[1-9]\\d{7,14}$/.test(normalizedPhone)) {
+    throw new Error('Enter a valid phone number with its international country code.')
+  }
+  const { data, error } = await db.auth.updateUser({ phone: normalizedPhone })
+  if (error) throw error
+  return data
+}
+
+export async function verifyPhoneOtp({ phone, token }) {
+  const db = client()
+  const normalizedPhone = String(phone || '').replace(/[\\s()-]/g, '')
+  const code = String(token || '').replace(/\\s/g, '')
+  if (!/^\\d{6}$/.test(code)) throw new Error('Enter the 6-digit SMS code.')
+  const { data, error } = await db.auth.verifyOtp({
+    phone: normalizedPhone,
+    token: code,
+    type: 'phone_change',
+  })
+  if (error) throw error
+  return data
+}
