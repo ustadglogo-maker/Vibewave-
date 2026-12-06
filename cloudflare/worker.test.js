@@ -169,6 +169,16 @@ test("unknown API endpoints do not pretend to be implemented", async () => {
   assert.equal(response.status, 501);
 });
 
+test("CORS preflight without an Origin header does not emit a null origin", async () => {
+  const { env } = makeEnv();
+  const response = await worker.fetch(new Request("https://api.test/api/feed", {
+    method: "OPTIONS",
+  }), env);
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get("access-control-allow-origin"), null);
+  assert.equal(response.headers.get("access-control-allow-methods"), "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+});
+
 test("CORS preflight rejects an untrusted origin", async () => {
   const { env } = makeEnv();
   const response = await worker.fetch(new Request("https://api.test/api/feed", {
