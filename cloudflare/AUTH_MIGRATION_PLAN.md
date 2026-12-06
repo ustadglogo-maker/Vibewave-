@@ -64,3 +64,16 @@ Do not apply the draft migrations in `cloudflare/migrations` to production. The 
 6. Explicit approval before production data migration or DNS/frontend cutover.
 
 Until every gate passes, Supabase and Render remain the live rollback path and the Cloudflare Worker remains a partial API.
+
+
+## Current implementation gate — Cloudflare Free CPU budget
+
+A temporary PBKDF2-HMAC-SHA256 benchmark was run against the isolated staging Worker on 2026-12-06. The 100,000-iteration call reported below the timer's measurable resolution; the 310,000-iteration call failed with HTTP 500 under the current Worker CPU budget. The benchmark route was removed immediately after testing.
+
+Cloudflare documents a 10 ms CPU limit per HTTP request on Workers Free. A password KDF must not be weakened simply to fit that limit. Therefore password registration/login endpoints remain disabled until one of these is explicitly selected and validated:
+
+1. An approved runtime/identity design that meets a current, reviewed password-hashing work factor within the existing Free CPU limit; or
+2. Explicit approval for a paid Workers CPU budget; or
+3. An approved external identity provider or passwordless migration that preserves the required account recovery and administrator security guarantees.
+
+No weak fast hash or low-iteration password scheme will be introduced. Public registration also remains disabled until the Resend sender domain is verified and end-to-end delivery is tested.
