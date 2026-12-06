@@ -26,9 +26,21 @@ function boundedLimit(raw, fallback, maximum) {
   return Number.isFinite(parsed) ? Math.min(Math.max(parsed, 1), maximum) : fallback;
 }
 
+function parseCursor(raw) {
+  if (!raw) return null;
+  if (raw.length > 256) return false;
+  const separator = raw.lastIndexOf("|");
+  if (separator <= 0 || separator === raw.length - 1) return false;
+  const createdAt = raw.slice(0, separator);
+  const id = raw.slice(separator + 1);
+  if (!Number.isFinite(Date.parse(createdAt)) || !/^[a-zA-Z0-9_-]{1,128}$/.test(id)) return false;
+  return { createdAt, id };
+}
+
 async function publicFeed(env, url) {
   const limit = boundedLimit(url.searchParams.get("limit"), 20, 50);
-  const cursor = url.searchParams.get("cursor");
+  const cursor = parseCursor(url.searchParams.get("cursor"));
+  if (cursor === false) return { error: "Invalid cursor", status: 400 };
   const mode = url.searchParams.get("feed_mode") || "for_you";
   if (mode !== "for_you") {
     return { error: "Following feed requires an authenticated Cloudflare session and is not enabled yet." , status: 501 };
@@ -44,10 +56,10 @@ async function publicFeed(env, url) {
     WHERE v.moderation_status = 'approved'
       AND v.shadow_hidden = 0
       AND u.account_status = 'active'
-      AND (? IS NULL OR v.created_at < ?)
-    ORDER BY v.created_at DESC
+      AND (? IS NULL OR v.created_at < ? OR (v.created_at = ? AND v.id < ?))
+    ORDER BY v.created_at DESC, v.id DESC
     LIMIT ?
-  `).bind(cursor, cursor, limit).all();
+  `).bind(cursor?.createdAt ?? null, cursor?.createdAt ?? null, cursor?.createdAt ?? null, cursor?.id ?? null, limit).all();
   const origin = url.origin;
   const data = (result.results || []).map((v) => ({
     id: v.id,
@@ -70,7 +82,7 @@ async function publicFeed(env, url) {
   return {
     data,
     items: data,
-    next_cursor: result.results?.length === limit ? result.results[result.results.length - 1].created_at : null,
+    next_cursor: result.results?.length === limit ? `${result.results[result.results.length - 1].created_at}|${result.results[result.results.length - 1].id}` : null,
   };
 }
 
@@ -87,7 +99,8 @@ async function publicVideoComments(env, videoId, url) {
   if (!video) return { error: "Video not found", status: 404 };
 
   const limit = boundedLimit(url.searchParams.get("limit"), 50, 100);
-  const cursor = url.searchParams.get("cursor");
+  const cursor = parseCursor(url.searchParams.get("cursor"));
+  if (cursor === false) return { error: "Invalid cursor", status: 400 };
   const result = await env.DB.prepare(`
     SELECT c.id, c.body, c.created_at,
            u.id AS author_id, u.username, u.full_name, u.avatar_url
@@ -96,10 +109,10 @@ async function publicVideoComments(env, videoId, url) {
     WHERE c.video_id = ?
       AND c.moderation_status = 'approved'
       AND u.account_status = 'active'
-      AND (? IS NULL OR c.created_at < ?)
-    ORDER BY c.created_at DESC
+      AND (? IS NULL OR c.created_at < ? OR (c.created_at = ? AND c.id < ?))
+    ORDER BY c.created_at DESC, c.id DESC
     LIMIT ?
-  `).bind(videoId, cursor, cursor, limit).all();
+  `).bind(videoId, cursor?.createdAt ?? null, cursor?.createdAt ?? null, cursor?.createdAt ?? null, cursor?.id ?? null, limit).all();
 
   const comments = (result.results || []).map((comment) => ({
     id: comment.id,
@@ -112,7 +125,7 @@ async function publicVideoComments(env, videoId, url) {
   }));
   return {
     comments,
-    next_cursor: comments.length === limit ? comments[comments.length - 1].created_at : null,
+    next_cursor: comments.length === limit ? `${comments[comments.length - 1].created_at}|${comments[comments.length - 1].id}` : null,
   };
 }
 
@@ -170,10 +183,10 @@ async function publicProfileVideos(env, username, url) {
     SELECT id, caption, media_type, media_key, thumbnail_key, view_count, created_at
     FROM videos
     WHERE user_id = ? AND moderation_status = 'approved' AND shadow_hidden = 0
-      AND (? IS NULL OR created_at < ?)
-    ORDER BY created_at DESC
+      AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?))
+    ORDER BY created_at DESC, id DESC
     LIMIT ?
-  `).bind(owner.id, cursor, cursor, limit).all();
+  `).bind(owner.id, cursor?.createdAt ?? null, cursor?.createdAt ?? null, cursor?.createdAt ?? null, cursor?.id ?? null, limit).all();
 
   const videos = (result.results || []).map((video) => ({
     id: video.id,
@@ -186,7 +199,7 @@ async function publicProfileVideos(env, username, url) {
   }));
   return {
     videos,
-    next_cursor: videos.length === limit ? videos[videos.length - 1].created_at : null,
+    next_cursor: videos.length === limit ? `${videos[videos.length - 1].created_at}|${videos[videos.length - 1].id}` : null,
   };
 }
 
