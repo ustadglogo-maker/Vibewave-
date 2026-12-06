@@ -5,6 +5,7 @@ This directory contains additive Cloudflare D1 migrations for VibeWave.
 ## Current migration
 
 - `0002_feature_schema.sql`: adds the first broad feature-parity set (saved videos, live/replays, wallet ledger, withdrawals, subscriptions, reports, chat, calls, data marketplace, creator tools, safety/admin queues and supporting indexes).
+- `0003_feed_moderation_metadata.sql`: adds approved/pending comment moderation metadata, audience fields, and profile presence/phone-verification flags required by existing frontend flows.
 
 ## Apply policy
 
