@@ -59,6 +59,7 @@ app.post('/api/livekit/token', tokenLimiter, async (req, res) => {
 
     const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
       auth: { persistSession: false, autoRefreshToken: false },
+      global: { headers: { Authorization: authorization } },
     })
     const { data: userData, error: userError } = await supabase.auth.getUser(match[1])
     if (userError || !userData?.user) {
@@ -67,8 +68,6 @@ app.post('/api/livekit/token', tokenLimiter, async (req, res) => {
 
     const accountCheck = await supabase.rpc('vw_my_account_status', {
       // The function derives the account from the authenticated JWT.
-    }, {
-      headers: { Authorization: authorization },
     }).catch(() => ({ data: null, error: { message: 'Account status could not be checked.' } }))
 
     if (accountCheck.error || (accountCheck.data?.status && accountCheck.data.status !== 'active')) {
