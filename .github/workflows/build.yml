@@ -8,8 +8,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 20
       - run: npm install
@@ -20,7 +20,7 @@ jobs:
           VITE_CLOUDFLARE_PUBLIC_READS: 'true'
           VITE_CLOUDFLARE_API_URL: 'https://vibewave-api-staging.chatza.workers.dev'
       - name: Upload Cloudflare-enabled staging frontend artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: vibewave-cloudflare-staging-frontend
           path: dist/
