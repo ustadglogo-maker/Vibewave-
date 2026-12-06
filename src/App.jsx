@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, useRef } from 'react'
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
-import { signUpWithEmail, signInWithEmail, verifyEmailSignup, resendSignupEmail, requestPasswordReset, updateAccountPassword, signOut, sendPhoneOtp, verifyPhoneOtp, verifyAdminAccess } from './lib/auth'
+import { signUpWithEmail, signInWithEmail, verifyEmailSignup, resendSignupEmail, requestPasswordReset, updateAccountPassword, signOut, sendPhoneOtp, verifyPhoneOtp, verifyAdminAccess, enrollAdminTotp, verifyTotp } from './lib/auth'
 import { supabase } from './lib/supabase'
 import { Activity, AudioLines, Bell, CheckCircle2, ChevronRight, CircleUserRound, Clapperboard, Coins, Compass, CreditCard, Crown, Download, Globe2, Headphones, Heart, Home, ImagePlus, Lock, Menu, MessageCircle, Mic, Music2, Pause, Play, Plus, Radio, Scissors, Search, Settings, ShieldCheck, SkipForward, Sparkles, Sticker, Trash2, TrendingUp, Upload, Video, Volume2, Wallet, WandSparkles, X, Zap } from 'lucide-react'
 
@@ -212,13 +212,13 @@ function AuthPage(){
   const [step,setStep]=useState('form')
   const [msg,setMsg]=useState('')
   const [busy,setBusy]=useState(false)
-  const [show,setShow]=useState(false)
+  const [show,setShow]=useState(false)\n  const [mfaFactorId,setMfaFactorId]=useState('')\n  const [mfaCode,setMfaCode]=useState('')\n  const [mfaQr,setMfaQr]=useState('')
   const [password,setPassword]=useState('')
   const [terms,setTerms]=useState(false)
   const [country,setCountry]=useState('Nigeria')
   const [gender,setGender]=useState('')
   const [data,setData]=useState({email:'',username:'',fullName:'',phone:'',dateOfBirth:'',city:'',otp:''})
-  useEffect(()=>{if(!supabase)return;let active=true;const handle=(event,session)=>{if(event==='PASSWORD_RECOVERY'){setTab('Forgot password');setStep('reset');setMsg('Choose a new password for your VibeWave account.')}else if(session&&['SIGNED_IN','INITIAL_SESSION'].includes(event)){const phone=session.user?.user_metadata?.phone;if(phone&&!session.user?.phone_confirmed_at){setData(v=>({...v,phone}));setStep('phone');setMsg('Verify your mobile number to finish creating your VibeWave account.')}else if(session.user?.phone_confirmed_at||!phone){window.location.assign('/app')}}};supabase.auth.getSession().then(({data})=>{if(active&&data.session)handle('INITIAL_SESSION',data.session)});const {data:{subscription}}=supabase.auth.onAuthStateChange(handle);return ()=>{active=false;subscription.unsubscribe()}},[])
+  useEffect(()=>{if(!supabase)return;let active=true;const handle=(event,session)=>{if(event==='PASSWORD_RECOVERY'){setTab('Forgot password');setStep('reset');setMsg('Choose a new password for your VibeWave account.')}else if(session&&['SIGNED_IN','INITIAL_SESSION'].includes(event)){if(session.user?.app_metadata?.role==='admin')return;const phone=session.user?.user_metadata?.phone;if(phone&&!session.user?.phone_confirmed_at){setData(v=>({...v,phone}));setStep('phone');setMsg('Verify your mobile number to finish creating your VibeWave account.')}else if(session.user?.phone_confirmed_at||!phone){window.location.assign('/app')}}};supabase.auth.getSession().then(({data})=>{if(active&&data.session)handle('INITIAL_SESSION',data.session)});const {data:{subscription}}=supabase.auth.onAuthStateChange(handle);return ()=>{active=false;subscription.unsubscribe()}},[])
   const strength=password.length>=12?'Strong':password.length>=8?'Good':'Weak'
   const update=(key,value)=>setData(v=>({...v,[key]:value}))
   const email=data.email.trim().toLowerCase()
@@ -250,7 +250,12 @@ function AuthPage(){
       setBusy(true)
       try{
         const result=await signInWithEmail({email,password})
-        if(result.user?.user_metadata?.phone&&!result.user?.phone_confirmed_at){setData(v=>({...v,phone:result.user.user_metadata.phone}));setStep('phone');setMsg('Verify your mobile number to finish signing in.')}else{setMsg('You are signed in successfully.');window.location.assign('/app')}
+        if(result.user?.app_metadata?.role==='admin'){
+          const {data:factors,error:factorError}=await supabase.auth.mfa.listFactors();if(factorError)throw factorError;
+          const verified=factors?.totp?.find(f=>f.status==='verified');
+          if(verified){setMfaFactorId(verified.id);setStep('mfa');setMsg('Administrator account detected. Enter your authenticator code to continue.')}
+          else{const enrolled=await enrollAdminTotp();setMfaFactorId(enrolled.factorId);setMfaQr(enrolled.qrCode);setStep('mfa-enroll');setMsg('Set up administrator two-factor authentication. Scan the QR code, then enter the 6-digit code.')}
+        }else if(result.user?.user_metadata?.phone&&!result.user?.phone_confirmed_at){setData(v=>({...v,phone:result.user.user_metadata.phone}));setStep('phone');setMsg('Verify your mobile number to finish signing in.')}else{setMsg('You are signed in successfully.');window.location.assign('/app')}
       }catch(err){setMsg(err.message||'Login failed. Check your email and password.')}
       finally{setBusy(false)}
       return
@@ -262,6 +267,7 @@ function AuthPage(){
     }catch(err){setMsg(err.message||'Could not request a password reset.')}
     finally{setBusy(false)}
   }
+  const verifyAdminMfa=async()=>{if(!/^\\d{6}$/.test(mfaCode)){setMsg('Enter the 6-digit authenticator code.');return}setBusy(true);setMsg('');try{await verifyTotp({factorId:mfaFactorId,code:mfaCode});window.location.assign('/admin')}catch(err){setMsg(err.message||'Administrator verification failed.')}finally{setBusy(false)}}
   const saveNewPassword=async()=>{if(password.length<8){setMsg('New password must contain at least 8 characters.');return}setBusy(true);setMsg('');try{await updateAccountPassword({password});setMsg('Password updated successfully.');window.location.assign('/app')}catch(err){setMsg(err.message||'Could not update your password.')}finally{setBusy(false)}}
   const verify=async()=>{
     if(!/^\d{6}$/.test(data.otp.trim())){setMsg('Enter the 6-digit code from your email.');return}
@@ -282,7 +288,7 @@ function AuthPage(){
     <PageHeading title={tab==='Register'?'Create Your Account':tab==='Login'?'Welcome Back':'Reset Your Password'} sub="Join VibeWave by USTADg Global Services."/>
     <Card title={step==='verify'?'Verify your email':step==='phone'?'Verify your phone':tab}>
       {step==='form'&&<div className="mb-5 flex flex-wrap gap-2">{['Register','Login','Forgot password'].map(t=><button key={t} onClick={()=>switchTab(t)} className={'rounded-full px-3 py-2 text-xs '+(tab===t?'bg-wave-purple':'bg-white/5')}>{t}</button>)}</div>}
-      {step==='form'?<form className="space-y-3" onSubmit={handleSubmit}>
+      {step==='mfa'||step==='mfa-enroll'?<div className="space-y-3">{step==='mfa-enroll'&&mfaQr&&<div className="rounded-xl bg-white p-4 text-center"><img src={mfaQr} alt="Administrator authenticator setup QR code" className="mx-auto max-h-56"/><p className="mt-2 text-xs text-black">Scan this code with an authenticator app and keep the secret private.</p></div>}<p className="text-sm">{step==='mfa-enroll'?'Set up your authenticator app to protect administrator access.':'Enter the current 6-digit code from your authenticator app.'}</p><input className="field text-center text-xl tracking-[.4em]" inputMode="numeric" maxLength={6} placeholder="000000" value={mfaCode} onChange={e=>setMfaCode(e.target.value.replace(/\\D/g,'').slice(0,6))}/><button className="btn-primary w-full" disabled={busy} onClick={verifyAdminMfa}>{busy?'Verifying…':'Verify and open Admin Panel'}</button></div>:step==='form'?<form className="space-y-3" onSubmit={handleSubmit}>
         {tab==='Register'?<>
           {field('Full Name','fullName')}
           {field('Unique Username','username')}
