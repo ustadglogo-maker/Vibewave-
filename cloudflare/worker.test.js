@@ -67,7 +67,7 @@ test("public video comments return approved comments only", async () => {
   assert.equal(body.comments[0].body, "Welcome");
   assert.equal(body.comments[0].author_name, "Creator");
   assert.ok(calls.join(" ").includes("c.moderation_status = 'approved'"));
-  assert.ok(calls.join(" ").includes("c.moderation_status = 'approved'"));
+  assert.ok(calls.join(" ").includes("u.account_status = 'active'"));
 });
 
 test("public video comments reject malformed video ids", async () => {
