@@ -28,6 +28,12 @@ export const cloudflareApi = {
   health: () => request("/health"),
   getPublicSettings: () => request("/api/public/settings"),
   getRadioStations: () => request("/api/radio/stations"),
+  getVideoComments: ({ videoId, limit = 50, cursor = null }) => {
+    if (!videoId) throw new Error("A video id is required.");
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (cursor) params.set("cursor", cursor);
+    return request(`/api/videos/${encodeURIComponent(videoId)}/comments?${params.toString()}`);
+  },
   getFeed: ({ limit = 20, cursor = null, feedMode = "for_you" } = {}) => {
     const params = new URLSearchParams({ limit: String(limit), feed_mode: feedMode });
     if (cursor) params.set("cursor", cursor);
