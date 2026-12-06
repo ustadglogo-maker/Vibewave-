@@ -9,8 +9,9 @@ function client() {
 
 export async function signUpWithEmail({ email, password, profile, emailRedirectTo }) {
   const db = client()
+  const normalizedEmail = email.trim().toLowerCase()
   const { data, error } = await db.auth.signUp({
-    email: email.trim().toLowerCase(),
+    email: normalizedEmail,
     password,
     options: {
       emailRedirectTo,
@@ -26,7 +27,21 @@ export async function signUpWithEmail({ email, password, profile, emailRedirectT
     },
   })
   if (error) throw error
-  return data
+
+  // Supabase deliberately returns an empty identities array for an existing
+  // account in some signup flows. In that case, request a fresh confirmation
+  // email instead of telling the person to wait for an email that was not sent.
+  if (Array.isArray(data.user?.identities) && data.user.identities.length === 0) {
+    const { data: resendData, error: resendError } = await db.auth.resend({
+      type: 'signup',
+      email: normalizedEmail,
+      options: emailRedirectTo ? { emailRedirectTo } : undefined,
+    })
+    if (resendError) throw resendError
+    return { ...data, confirmationResent: true, resend: resendData }
+  }
+
+  return { ...data, confirmationResent: false }
 }
 
 export async function signInWithEmail({ email, password }) {
@@ -67,7 +82,7 @@ export async function verifyTotp({ factorId, code }) {
   const { data, error } = await db.auth.mfa.verify({
     factorId,
     challengeId: challenge.id,
-    code: String(code).replace(/\s/g, ''),
+    code: String(code).replace(/\\s/g, ''),
   })
   if (error) throw error
   return data
@@ -106,12 +121,11 @@ export async function signOut() {
   if (error) throw error
 }
 
-
 export async function verifyEmailSignup({ email, token }) {
   const db = client()
   const { data, error } = await db.auth.verifyOtp({
     email: email.trim().toLowerCase(),
-    token: String(token).replace(/\s/g, ''),
+    token: String(token).replace(/\\s/g, ''),
     type: 'signup',
   })
   if (error) throw error
@@ -139,7 +153,6 @@ export async function requestPasswordReset({ email, redirectTo }) {
   return data
 }
 
-
 export async function updateAccountPassword({ password }) {
   const db = client()
   const { data, error } = await db.auth.updateUser({ password })
@@ -147,11 +160,10 @@ export async function updateAccountPassword({ password }) {
   return data
 }
 
-
 export async function sendPhoneOtp({ phone }) {
   const db = client()
-  const normalizedPhone = String(phone || '').replace(/[\s()-]/g, '')
-  if (!/^\+[1-9]\d{7,14}$/.test(normalizedPhone)) {
+  const normalizedPhone = String(phone || '').replace(/[\\s()-]/g, '')
+  if (!/^\\+[1-9]\\d{7,14}$/.test(normalizedPhone)) {
     throw new Error('Enter a valid phone number with its international country code.')
   }
   const { data, error } = await db.functions.invoke('phone-otp', {
@@ -164,8 +176,8 @@ export async function sendPhoneOtp({ phone }) {
 
 export async function verifyPhoneOtp({ token }) {
   const db = client()
-  const code = String(token || '').replace(/\s/g, '')
-  if (!/^\d{6}$/.test(code)) throw new Error('Enter the 6-digit SMS code.')
+  const code = String(token || '').replace(/\\s/g, '')
+  if (!/^\\d{6}$/.test(code)) throw new Error('Enter the 6-digit SMS code.')
   const { data, error } = await db.functions.invoke('phone-otp', {
     body: { action: 'verify', code },
   })
