@@ -17,7 +17,7 @@ export async function signUpWithEmail({ email, password, profile, emailRedirectT
       data: {
         username: profile.username?.trim().toLowerCase(),
         full_name: profile.fullName?.trim(),
-        phone: profile.phone?.trim(),
+        phone: profile.phone?.trim() || null,
         country: profile.country,
         city: profile.city,
         date_of_birth: profile.dateOfBirth,
