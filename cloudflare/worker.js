@@ -111,6 +111,80 @@ async function publicVideoComments(env, videoId, url) {
   };
 }
 
+
+async function publicProfile(env, username) {
+  if (!/^[a-zA-Z0-9_.-]{2,30}$/.test(username)) {
+    return { error: "Invalid username", status: 400 };
+  }
+  const profile = await env.DB.prepare(`
+    SELECT id, username, full_name, avatar_url, cover_url, bio, is_verified, created_at
+    FROM users
+    WHERE username = ? COLLATE NOCASE AND account_status = 'active'
+    LIMIT 1
+  `).bind(username).first();
+  if (!profile) return { error: "Profile not found", status: 404 };
+
+  const counts = await env.DB.prepare(`
+    SELECT
+      (SELECT COUNT(*) FROM follows WHERE followed_id = ?) AS follower_count,
+      (SELECT COUNT(*) FROM follows WHERE follower_id = ?) AS following_count,
+      (SELECT COUNT(*) FROM videos WHERE user_id = ? AND moderation_status = 'approved' AND shadow_hidden = 0) AS video_count
+  `).bind(profile.id, profile.id, profile.id).first();
+
+  return {
+    profile: {
+      id: profile.id,
+      username: profile.username,
+      full_name: profile.full_name,
+      avatar_url: profile.avatar_url,
+      cover_url: profile.cover_url,
+      bio: profile.bio,
+      is_verified: Boolean(profile.is_verified),
+      created_at: profile.created_at,
+      follower_count: Number(counts?.follower_count || 0),
+      following_count: Number(counts?.following_count || 0),
+      video_count: Number(counts?.video_count || 0),
+    },
+  };
+}
+
+async function publicProfileVideos(env, username, url) {
+  if (!/^[a-zA-Z0-9_.-]{2,30}$/.test(username)) {
+    return { error: "Invalid username", status: 400 };
+  }
+  const owner = await env.DB.prepare(`
+    SELECT id FROM users
+    WHERE username = ? COLLATE NOCASE AND account_status = 'active'
+    LIMIT 1
+  `).bind(username).first();
+  if (!owner) return { error: "Profile not found", status: 404 };
+
+  const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 20), 1), 50);
+  const cursor = url.searchParams.get("cursor");
+  const result = await env.DB.prepare(`
+    SELECT id, caption, media_type, media_key, thumbnail_key, view_count, created_at
+    FROM videos
+    WHERE user_id = ? AND moderation_status = 'approved' AND shadow_hidden = 0
+      AND (? IS NULL OR created_at < ?)
+    ORDER BY created_at DESC
+    LIMIT ?
+  `).bind(owner.id, cursor, cursor, limit).all();
+
+  const videos = (result.results || []).map((video) => ({
+    id: video.id,
+    caption: video.caption || "",
+    media_type: video.media_type,
+    media_url: video.media_key ? url.origin + "/media/" + encodeURIComponent(video.media_key) : null,
+    thumbnail_url: video.thumbnail_key ? url.origin + "/media/" + encodeURIComponent(video.thumbnail_key) : null,
+    view_count: Number(video.view_count || 0),
+    created_at: video.created_at,
+  }));
+  return {
+    videos,
+    next_cursor: videos.length === limit ? videos[videos.length - 1].created_at : null,
+  };
+}
+
 export default {
   async fetch(request, env) {
     const origin = request.headers.get("Origin");
@@ -145,6 +219,16 @@ export default {
       const commentsMatch = url.pathname.match(/^\/api\/videos\/([^/]+)\/comments$/);
       if (commentsMatch && request.method === "GET") {
         const result = await publicVideoComments(env, commentsMatch[1], url);
+        return json(result, result.status || 200, origin);
+      }
+      const profileVideosMatch = url.pathname.match(/^\\/api\\/profiles\\/([^/]+)\\/videos$/);
+      if (profileVideosMatch && request.method === "GET") {
+        const result = await publicProfileVideos(env, profileVideosMatch[1], url);
+        return json(result, result.status || 200, origin);
+      }
+      const profileMatch = url.pathname.match(/^\\/api\\/profiles\\/([^/]+)$/);
+      if (profileMatch && request.method === "GET") {
+        const result = await publicProfile(env, profileMatch[1]);
         return json(result, result.status || 200, origin);
       }
       if (url.pathname.startsWith("/media/") && request.method === "GET") {
