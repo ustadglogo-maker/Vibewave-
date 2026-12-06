@@ -178,6 +178,15 @@ test("CORS preflight rejects an untrusted origin", async () => {
   assert.equal(response.headers.get("access-control-allow-origin"), null);
 });
 
+test("CORS preflight allows the Cloudflare Pages staging frontend", async () => {
+  const { env } = makeEnv();
+  const response = await worker.fetch(new Request("https://api.test/api/feed", {
+    method: "OPTIONS", headers: { Origin: "https://cloudflare-migration.vibewave-staging.pages.dev" },
+  }), env);
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get("access-control-allow-origin"), "https://cloudflare-migration.vibewave-staging.pages.dev");
+});
+
 test("CORS preflight allows the existing Render frontend", async () => {
   const { env } = makeEnv();
   const response = await worker.fetch(new Request("https://api.test/api/feed", {
