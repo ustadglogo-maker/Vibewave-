@@ -1,5 +1,6 @@
 name: VibeWave build
 on:
+  workflow_dispatch:
   push:
     branches: [main, cloudflare-migration]
   pull_request:
