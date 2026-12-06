@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
-import { signUpWithEmail, signInWithEmail, verifyEmailSignup, resendSignupEmail, requestPasswordReset, updateAccountPassword, signOut } from './lib/auth'
+import { signUpWithEmail, signInWithEmail, verifyEmailSignup, resendSignupEmail, requestPasswordReset, updateAccountPassword, signOut, sendPhoneOtp, verifyPhoneOtp } from './lib/auth'
 import { supabase } from './lib/supabase'
 import { Activity, AudioLines, Bell, CheckCircle2, ChevronRight, CircleUserRound, Clapperboard, Coins, Compass, CreditCard, Crown, Download, Globe2, Headphones, Heart, Home, ImagePlus, Lock, Menu, MessageCircle, Mic, Music2, Pause, Play, Plus, Radio, Scissors, Search, Settings, ShieldCheck, SkipForward, Sparkles, Sticker, Trash2, TrendingUp, Upload, Video, Volume2, Wallet, WandSparkles, X, Zap } from 'lucide-react'
 
@@ -59,7 +59,6 @@ function SimplePage({path}){const title=titles[path]||path.split('/').pop();cons
 '/worker':['Assigned tasks','Approvals','Reports','Profile']
 };const items=config[path]||['Overview','Settings','Activity'];return <><PageHeading title={title} sub="The page structure is ready. Connect the required secure services to activate account-specific data and actions."/><div className="grid gap-4 md:grid-cols-2">{items.map((item,i)=><Card key={item} title={item}><p className="muted text-sm">{path==='/app/monetization'?'Eligibility is checked from verified account data.':path==='/app/subscription'?'Payment is not started until a real checkout provider is configured.':'This section is part of the VibeWave foundation.'}</p>{(item.toLowerCase().includes('delete')||item.toLowerCase().includes('invite link')||item.toLowerCase().includes('bio')||item.toLowerCase().includes('language'))&&<input className="field mt-3" value={value} onChange={e=>setValue(e.target.value)} placeholder={item.toLowerCase().includes('delete')?'Type DELETE to confirm': 'Enter '+item.toLowerCase()} />}{item.toLowerCase().includes('data saver')&&<button className="mt-3 rounded-full bg-white/10 px-4 py-2 text-sm" onClick={()=>setStatus(status==='On'?'Off':'On')}>Data saver: {status||'Off'} · Toggle</button>}{item.toLowerCase().includes('upload')&&<input type="file" className="field mt-3" accept="image/*,.pdf"/>}{item.toLowerCase().includes('delete')&&<button className="mt-3 rounded-full border border-red-400/40 px-4 py-2 text-sm text-red-300" onClick={()=>setStatus(value==='DELETE'?'OTP verification is required; no deletion has been performed.':'Type DELETE exactly to continue.')}>Continue securely</button>}{path==='/app/subscription'&&<Link to="/auth" className="mt-3 inline-block text-sm text-purple-300">Sign in to continue</Link>}</Card>)}</div></>}
 function AuthPage(){
-  useEffect(()=>{if(!supabase)return;const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{if(event==='PASSWORD_RECOVERY'){setTab('Forgot password');setStep('reset');setMsg('Choose a new password for your VibeWave account.')}else if(session&&event==='SIGNED_IN'){window.location.assign('/app')}});return ()=>subscription.unsubscribe()},[])
   const [tab,setTab]=useState('Register')
   const [step,setStep]=useState('form')
   const [msg,setMsg]=useState('')
@@ -70,6 +69,7 @@ function AuthPage(){
   const [country,setCountry]=useState('Nigeria')
   const [gender,setGender]=useState('')
   const [data,setData]=useState({email:'',username:'',fullName:'',phone:'',dateOfBirth:'',city:'',otp:''})
+  useEffect(()=>{if(!supabase)return;let active=true;const handle=(event,session)=>{if(event==='PASSWORD_RECOVERY'){setTab('Forgot password');setStep('reset');setMsg('Choose a new password for your VibeWave account.')}else if(session&&['SIGNED_IN','INITIAL_SESSION'].includes(event)){const phone=session.user?.user_metadata?.phone;if(phone&&!session.user?.phone_confirmed_at){setData(v=>({...v,phone}));setStep('phone');setMsg('Verify your mobile number to finish creating your VibeWave account.')}else if(session.user?.phone_confirmed_at||!phone){window.location.assign('/app')}}};supabase.auth.getSession().then(({data})=>{if(active&&data.session)handle('INITIAL_SESSION',data.session)});const {data:{subscription}}=supabase.auth.onAuthStateChange(handle);return ()=>{active=false;subscription.unsubscribe()}},[])
   const strength=password.length>=12?'Strong':password.length>=8?'Good':'Weak'
   const update=(key,value)=>setData(v=>({...v,[key]:value}))
   const email=data.email.trim().toLowerCase()
@@ -92,7 +92,7 @@ function AuthPage(){
       try{
         await signUpWithEmail({email,password,profile:{username:data.username,fullName:data.fullName,phone:data.phone,country,city,dateOfBirth:data.dateOfBirth,gender},emailRedirectTo:window.location.origin+'/auth'})
         setStep('verify')
-        setMsg('Account registration started. Check your email for a confirmation link or 6-digit code. Use the link or enter the code below. Phone number is saved but SMS verification is not configured yet.')
+        setMsg('Account registration started. Check your email for a confirmation link or 6-digit code. After email confirmation, you will verify your phone by SMS.')
       }catch(err){setMsg(err.message||'Could not create your account. Please try again.')}
       finally{setBusy(false)}
       return
@@ -118,10 +118,12 @@ function AuthPage(){
   const verify=async()=>{
     if(!/^\\d{6}$/.test(data.otp.trim())){setMsg('Enter the 6-digit code from your email.');return}
     setBusy(true);setMsg('')
-    try{await verifyEmailSignup({email,token:data.otp});window.location.assign('/app')}
+    try{await verifyEmailSignup({email,token:data.otp});setStep('phone');setMsg('Email verified. Now send an SMS code to verify your phone number.')}
     catch(err){setMsg(err.message||'The code could not be verified. Check it and try again.')}
     finally{setBusy(false)}
   }
+  const sendPhoneCode=async()=>{setBusy(true);setMsg('');try{await sendPhoneOtp({phone:data.phone});setMsg('SMS verification code requested. Check your phone. If no message arrives, confirm the SMS provider is enabled in Supabase.')}catch(err){setMsg(err.message||'Could not send SMS code. Check the SMS provider configuration.')}finally{setBusy(false)}}
+  const confirmPhoneCode=async()=>{setBusy(true);setMsg('');try{await verifyPhoneOtp({phone:data.phone,token:data.otp});window.location.assign('/app')}catch(err){setMsg(err.message||'Phone verification failed. Check the code and try again.')}finally{setBusy(false)}}
   const resend=async()=>{
     setBusy(true);setMsg('')
     try{await resendSignupEmail({email});setMsg('A new verification code has been sent if the address is eligible.')}
@@ -130,7 +132,7 @@ function AuthPage(){
   }
   return <div className="mx-auto max-w-xl">
     <PageHeading title={tab==='Register'?'Create Your Account':tab==='Login'?'Welcome Back':'Reset Your Password'} sub="Join VibeWave by USTADg Global Services."/>
-    <Card title={step==='verify'?'Verify your email':tab}>
+    <Card title={step==='verify'?'Verify your email':step==='phone'?'Verify your phone':tab}>
       {step==='form'&&<div className="mb-5 flex flex-wrap gap-2">{['Register','Login','Forgot password'].map(t=><button key={t} onClick={()=>switchTab(t)} className={'rounded-full px-3 py-2 text-xs '+(tab===t?'bg-wave-purple':'bg-white/5')}>{t}</button>)}</div>}
       {step==='form'?<form className="space-y-3" onSubmit={handleSubmit}>
         {tab==='Register'?<>
@@ -146,13 +148,13 @@ function AuthPage(){
           <label className="flex gap-2 text-xs"><input type="checkbox" checked={terms} onChange={e=>setTerms(e.target.checked)}/>I agree to Terms, Privacy Policy and Community Guidelines, including No Nude and No Fake News rules.</label>
         </>:tab==='Login'?<>{field('Email Address','email','email')}{<label className="block text-sm">Password<div className="mt-1 flex gap-2"><input className="field" type={show?'text':'password'} value={password} onChange={e=>setPassword(e.target.value)} required autoComplete="current-password"/><button type="button" className="rounded-xl bg-white/10 px-3" onClick={()=>setShow(!show)}>{show?'Hide':'Show'}</button></div></label>}</>:field('Email Address','email','email')}
         <button className="btn-primary w-full" type="submit" disabled={busy}>{busy?'Please wait…':tab==='Register'?'Create Account':tab==='Login'?'Login':'Send Reset Link'}</button>
-      </form>:step==='reset'?<div className="space-y-3"><p className="text-sm">Enter a new password for your account.</p><label className="block text-sm">New password<input className="field mt-1" type="password" value={password} onChange={e=>setPassword(e.target.value)} minLength={8} autoComplete="new-password"/></label><button className="btn-primary w-full" disabled={busy} onClick={saveNewPassword}>{busy?'Saving…':'Update password'}</button></div>:<div className="space-y-3">
+      </form>:step==='phone'?<div className="space-y-3"><p className="text-sm">Verify this mobile number to complete registration:</p><b>{data.phone}</b><button className="btn-primary w-full" disabled={busy} onClick={sendPhoneCode}>{busy?'Sending…':'Send SMS verification code'}</button><input className="field text-center text-xl tracking-[.4em]" inputMode="numeric" maxLength={6} placeholder="000000" value={data.otp} onChange={e=>update('otp',e.target.value.replace(/\\D/g,'').slice(0,6))}/><button className="btn-primary w-full" disabled={busy} onClick={confirmPhoneCode}>{busy?'Verifying…':'Verify phone and continue'}</button><p className="muted text-xs">SMS delivery requires an active provider configured under Supabase Authentication → Providers → Phone. The code is generated and verified by Supabase Auth.</p></div>:step==='reset'?<div className="space-y-3"><p className="text-sm">Enter a new password for your account.</p><label className="block text-sm">New password<input className="field mt-1" type="password" value={password} onChange={e=>setPassword(e.target.value)} minLength={8} autoComplete="new-password"/></label><button className="btn-primary w-full" disabled={busy} onClick={saveNewPassword}>{busy?'Saving…':'Update password'}</button></div>:<div className="space-y-3">
         <p className="text-sm">Enter the 6-digit code sent to <b>{email}</b>.</p>
         <input className="field text-center text-xl tracking-[.4em]" inputMode="numeric" maxLength={6} placeholder="000000" value={data.otp} onChange={e=>update('otp',e.target.value.replace(/\\D/g,'').slice(0,6))}/>
         <button className="btn-primary w-full" disabled={busy} onClick={verify}>{busy?'Verifying…':'Verify email and continue'}</button>
         <button className="w-full text-sm text-purple-300" disabled={busy} onClick={resend}>Resend verification code</button>
         <button className="w-full text-sm muted" onClick={()=>{setStep('form');setMsg('')}}>Back to registration</button>
-        <p className="muted text-xs">Email verification is active. Phone verification by SMS requires an SMS provider and will be added separately.</p>
+        <p className="muted text-xs">Email verification is active. After email confirmation, phone verification is required.</p>
       </div>}
       {msg&&<p className="mt-4 rounded-xl bg-white/5 p-3 text-sm text-yellow-200" role="status">{msg}</p>}
     </Card>
