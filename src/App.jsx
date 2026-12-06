@@ -98,7 +98,7 @@ function ProfilePage(){
       setProfile(row)
       const {data:videoRows,error:videoError}=await supabase.from('videos').select('id,media_url,media_type,title,caption,moderation_status,moderation_reason,created_at').eq('user_id',sessionUser.id).order('created_at',{ascending:false}).limit(60)
       if(!videoError&&videoRows){const signedRows=await Promise.all(videoRows.map(async v=>{const {data:signed}=await supabase.storage.from('vibewave-videos').createSignedUrl(v.media_url,1800);return {...v,preview_url:signed?.signedUrl||((v.media_url||'').startsWith('http')?v.media_url:'')}}));if(active)setMyVideos(signedRows)}
-      const [followers,following,likes,saved]=await Promise.all([
+      const [followers,following,likes,saved,liked]=await Promise.all([
        supabase.from('follows').select('id',{count:'exact',head:true}).eq('followed_id',sessionUser.id),
        supabase.from('follows').select('id',{count:'exact',head:true}).eq('follower_id',sessionUser.id),
        videoRows?.length?supabase.from('likes').select('id',{count:'exact',head:true}).in('video_id',videoRows.map(v=>v.id)):Promise.resolve({count:0}),
