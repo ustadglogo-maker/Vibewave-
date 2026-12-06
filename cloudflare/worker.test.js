@@ -84,6 +84,27 @@ test("public video comments hide comments for unavailable videos", async () => {
   assert.equal(response.status, 404);
 });
 
+
+test("public profile query exposes only public profile fields", async () => {
+  const { env, calls } = makeEnv();
+  const response = await worker.fetch(new Request("https://api.test/api/profiles/creator"), env);
+  assert.equal(response.status, 200);
+  const profileSql = calls.find((sql) => sql.includes("FROM users"));
+  assert.ok(profileSql);
+  assert.match(profileSql, /username, full_name, avatar_url, cover_url, bio, is_verified/);
+  assert.doesNotMatch(profileSql, /email|phone|date_of_birth|password_hash/);
+});
+
+test("public profile videos are restricted to approved non-hidden posts", async () => {
+  const { env, calls } = makeEnv();
+  const response = await worker.fetch(new Request("https://api.test/api/profiles/creator/videos"), env);
+  assert.equal(response.status, 200);
+  const videoSql = calls.find((sql) => sql.includes("FROM videos"));
+  assert.ok(videoSql);
+  assert.match(videoSql, /moderation_status = 'approved'/);
+  assert.match(videoSql, /shadow_hidden = 0/);
+});
+
 test("following feed remains explicitly unavailable until auth exists", async () => {
   const { env } = makeEnv();
   const response = await worker.fetch(new Request("https://api.test/api/feed?feed_mode=following"), env);
