@@ -68,9 +68,9 @@ Until every gate passes, Supabase and Render remain the live rollback path and t
 
 ## Current implementation gate — Cloudflare Free CPU budget
 
-A temporary PBKDF2-HMAC-SHA256 benchmark was run against the isolated staging Worker on 2026-12-06. The 100,000-iteration call reported below the timer's measurable resolution; the 310,000-iteration call failed with HTTP 500 under the current Worker CPU budget. The benchmark route was removed immediately after testing.
+A temporary PBKDF2-HMAC-SHA256 benchmark was run against the isolated staging Worker on 2026-12-06. The 100,000-iteration call reported 0 ms, which is below the timer's useful resolution and does not establish its real cost. The 310,000-iteration call failed with HTTP 500; the exact runtime cause was not confirmed. This is an inconclusive benchmark, not proof that a particular work factor is safe or impossible. The temporary benchmark route was removed immediately after testing.
 
-Cloudflare documents a 10 ms CPU limit per HTTP request on Workers Free. A password KDF must not be weakened simply to fit that limit. Therefore password registration/login endpoints remain disabled until one of these is explicitly selected and validated:
+Cloudflare documents a 10 ms CPU limit per HTTP request on Workers Free. A password KDF must not be weakened simply to fit that limit. A proper, instrumented staging benchmark must confirm the selected work factor fits the configured CPU budget. Therefore password registration/login endpoints remain disabled until one of these is explicitly selected and validated:
 
 1. An approved runtime/identity design that meets a current, reviewed password-hashing work factor within the existing Free CPU limit; or
 2. Explicit approval for a paid Workers CPU budget; or
