@@ -7,7 +7,7 @@ const allowedOrigins = new Set([
 ]);
 
 function isAllowedOrigin(origin) {
-  return Boolean(origin) && (allowedOrigins.has(origin) || /^https:\/\/[a-z0-9-]+\\.vibewave-staging\\.pages\\.dev$/.test(origin));
+  return Boolean(origin) && (allowedOrigins.has(origin) || /^https:\/\/[a-z0-9-]+\.vibewave-staging\.pages\.dev$/.test(origin));
 }
 
 function json(data, status = 200, origin = null) {
