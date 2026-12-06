@@ -1,6 +1,7 @@
-import { createContext, useContext, useMemo, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { signUpWithEmail, signInWithEmail, verifyEmailSignup, resendSignupEmail, requestPasswordReset } from './lib/auth'
+import { supabase } from './lib/supabase'
 import { Activity, AudioLines, Bell, CheckCircle2, ChevronRight, CircleUserRound, Clapperboard, Coins, Compass, CreditCard, Crown, Download, Globe2, Headphones, Heart, Home, ImagePlus, Lock, Menu, MessageCircle, Mic, Music2, Pause, Play, Plus, Radio, Scissors, Search, Settings, ShieldCheck, SkipForward, Sparkles, Sticker, Trash2, TrendingUp, Upload, Video, Volume2, Wallet, WandSparkles, X, Zap } from 'lucide-react'
 
 const PlayerContext = createContext(null)
@@ -58,6 +59,7 @@ function SimplePage({path}){const title=titles[path]||path.split('/').pop();cons
 '/worker':['Assigned tasks','Approvals','Reports','Profile']
 };const items=config[path]||['Overview','Settings','Activity'];return <><PageHeading title={title} sub="The page structure is ready. Connect the required secure services to activate account-specific data and actions."/><div className="grid gap-4 md:grid-cols-2">{items.map((item,i)=><Card key={item} title={item}><p className="muted text-sm">{path==='/app/monetization'?'Eligibility is checked from verified account data.':path==='/app/subscription'?'Payment is not started until a real checkout provider is configured.':'This section is part of the VibeWave foundation.'}</p>{(item.toLowerCase().includes('delete')||item.toLowerCase().includes('invite link')||item.toLowerCase().includes('bio')||item.toLowerCase().includes('language'))&&<input className="field mt-3" value={value} onChange={e=>setValue(e.target.value)} placeholder={item.toLowerCase().includes('delete')?'Type DELETE to confirm': 'Enter '+item.toLowerCase()} />}{item.toLowerCase().includes('data saver')&&<button className="mt-3 rounded-full bg-white/10 px-4 py-2 text-sm" onClick={()=>setStatus(status==='On'?'Off':'On')}>Data saver: {status||'Off'} · Toggle</button>}{item.toLowerCase().includes('upload')&&<input type="file" className="field mt-3" accept="image/*,.pdf"/>}{item.toLowerCase().includes('delete')&&<button className="mt-3 rounded-full border border-red-400/40 px-4 py-2 text-sm text-red-300" onClick={()=>setStatus(value==='DELETE'?'OTP verification is required; no deletion has been performed.':'Type DELETE exactly to continue.')}>Continue securely</button>}{path==='/app/subscription'&&<Link to="/auth" className="mt-3 inline-block text-sm text-purple-300">Sign in to continue</Link>}</Card>)}</div></>}
 function AuthPage(){
+  useEffect(()=>{if(!supabase)return;const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{if(session&&['SIGNED_IN','INITIAL_SESSION'].includes(event))window.location.assign('/app')});return ()=>subscription.unsubscribe()},[])
   const [tab,setTab]=useState('Register')
   const [step,setStep]=useState('form')
   const [msg,setMsg]=useState('')
@@ -88,7 +90,7 @@ function AuthPage(){
       if(!/^\\+[1-9]\\d{7,14}$/.test(data.phone.replace(/[\\s()-]/g,''))){setMsg('Enter your phone number with country code, for example +2348012345678.');return}
       setBusy(true)
       try{
-        await signUpWithEmail({email,password,profile:{username:data.username,fullName:data.fullName,phone:data.phone,country,city:data.city,dateOfBirth:data.dateOfBirth,gender}})
+        await signUpWithEmail({email,password,profile:{username:data.username,fullName:data.fullName,phone:data.phone,country,city,dataOfBirth:data.dateOfBirth,dateOfBirth:data.dateOfBirth,gender},emailRedirectTo:window.location.origin+'/auth'})
         setStep('verify')
         setMsg('Account registration started. Check your email for the 6-digit verification code. Phone number is saved but SMS verification is not configured yet.')
       }catch(err){setMsg(err.message||'Could not create your account. Please try again.')}
