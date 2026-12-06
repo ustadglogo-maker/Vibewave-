@@ -11,6 +11,7 @@ The current SQL files are an early additive scaffold, not yet a faithful port of
 - `0003_feed_moderation_metadata.sql`: preliminary moderation, audience and profile metadata migration; staging only.
 - `0004_control_plane_audit_alignment.sql`: adds source-aligned audit actor/IP metadata, settings updater references, and append-only audit triggers. It depends on the earlier draft feature tables.
 - `0005_auth_security_primitives.sql`: adds versioned password-hash metadata, revocable/session security fields, encrypted TOTP factor storage, hashed MFA/phone challenges and rate-limit indexes. It does not enable auth routes.
+- `0006_remove_duplicate_admin_feature_flags.sql`: removes an unused duplicate table from the preliminary scaffold; `platform_feature_flags` remains the source-equivalent table.
 
 ## Why these are not ready
 
@@ -28,3 +29,4 @@ The current SQL files are an early additive scaffold, not yet a faithful port of
 6. Apply with Wrangler only after the above checks and explicit production approval.
 
 No command in this repository should be treated as permission to apply these migrations to production.
+
