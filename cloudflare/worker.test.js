@@ -99,6 +99,25 @@ test("public video comments hide comments for unavailable videos", async () => {
 
 
 
+
+test("public feed uses a stable created-at and id cursor", async () => {
+  const { env, calls } = makeEnv();
+  const response = await worker.fetch(new Request("https://api.test/api/feed?cursor=2026-12-06T00%3A00%3A00.000Z%7Cvideo-1"), env);
+  assert.equal(response.status, 200);
+  const sql = calls.join(" ");
+  assert.match(sql, /v\\.created_at = \\? AND v\\.id < \\?/);
+  assert.match(sql, /ORDER BY v\\.created_at DESC, v\\.id DESC/);
+});
+
+test("public comments use a stable created-at and id cursor", async () => {
+  const { env, calls } = makeEnv();
+  const response = await worker.fetch(new Request("https://api.test/api/videos/video-1/comments?cursor=2026-12-06T00%3A00%3A00.000Z%7Ccomment-1"), env);
+  assert.equal(response.status, 200);
+  const sql = calls.join(" ");
+  assert.match(sql, /c\\.created_at = \\? AND c\\.id < \\?/);
+  assert.match(sql, /ORDER BY c\\.created_at DESC, c\\.id DESC/);
+});
+
 test("public feed rejects malformed compound cursors", async () => {
   const { env } = makeEnv();
   const response = await worker.fetch(new Request("https://api.test/api/feed?cursor=not-a-cursor"), env);
