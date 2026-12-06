@@ -1,36 +1,26 @@
-# D1 migrations
+# D1 migrations — validation status
 
-This directory contains additive Cloudflare D1 migrations for VibeWave.
+**Do not apply these migrations to the production database yet.**
 
-## Current migration
+The current SQL files are an early additive scaffold, not yet a faithful port of the complete Supabase schema. The authoritative field/constraint/behavior mapping is in [SCHEMA_PARITY.md](../SCHEMA_PARITY.md).
 
-- `0002_feature_schema.sql`: adds the first broad feature-parity set (saved videos, live/replays, wallet ledger, withdrawals, subscriptions, reports, chat, calls, data marketplace, creator tools, safety/admin queues and supporting indexes).
-- `0003_feed_moderation_metadata.sql`: adds approved/pending comment moderation metadata, audience fields, and profile presence/phone-verification flags required by existing frontend flows.
+## Files
 
-## Apply policy
+- `0002_feature_schema.sql`: preliminary feature-table scaffold. Several columns and names are not yet aligned with the original PostgreSQL definitions. It must be reconciled before use.
+- `0003_feed_moderation_metadata.sql`: preliminary metadata migration. It must first be checked against the actual D1 columns to avoid duplicate-column failures.
 
-Do not apply these migrations to the production D1 database until all of the following have been done:
+## Why these are not ready
 
-1. Run the SQL against a disposable local SQLite/D1 test database and verify every statement succeeds.
-2. Verify the migration can be applied twice safely (all table/index creation is idempotent).
-3. Confirm foreign-key integrity and inspect the resulting schema.
-4. Back up the current production D1 database.
-5. Apply through Wrangler's migration runner using the configured `migrations_dir = "cloudflare/migrations"`.
-6. Verify the production schema after application.
+- The existing D1 database was created before Wrangler migrations were introduced; its migration history and exact schema need a verified baseline.
+- Cloudflare D1 schema introspection returned `SQLITE_AUTH` in the latest connected session, so the actual production columns could not be read.
+- The source PostgreSQL migrations include later schema changes, constraints, triggers, RLS policies and security-definer RPC behavior that cannot be replaced by table-only scaffolding.
 
-Example command, to be run only after the checks and backup:
+## Required validation before production
 
-```sh
-npx wrangler d1 migrations apply vibewave-production --remote
-```
+1. Restore read access for D1 schema introspection and capture `sqlite_master`, `PRAGMA table_info`, indexes, and foreign keys for every existing table.
+2. Generate a reviewed D1 baseline matching all source fields, types, defaults, unique constraints and relationships.
+3. Run the complete migration chain against a disposable D1/SQLite database and verify clean apply, idempotency, foreign keys, and expected indexes.
+4. Back up production D1 and verify a restore before applying any migration.
+5. Apply with Wrangler only after the above checks and explicit production approval.
 
-This repository change does not execute the migration. It does not copy or alter Supabase production records.
-
-## Design conventions
-
-- UUID identifiers are stored as TEXT.
-- Times are ISO-8601 UTC strings.
-- Monetary values use integer minor units (for NGN, kobo) rather than floating-point values.
-- JSON-shaped values are stored as TEXT and must be validated by the API.
-- User-facing access must go through authenticated Worker routes; D1 is never accessed directly by the browser.
-- Payment, moderation, admin, and account-state changes require server-side authorization and audit records.
+No command in this repository should be treated as permission to apply these migrations to production.
