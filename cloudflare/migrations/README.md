@@ -10,6 +10,7 @@ The current SQL files are an early additive scaffold, not yet a faithful port of
 - `0002_feature_schema.sql`: preliminary feature-table scaffold. Several columns and names are not aligned with the original PostgreSQL definitions. It must be reconciled before use.
 - `0003_feed_moderation_metadata.sql`: preliminary moderation, audience and profile metadata migration; staging only.
 - `0004_control_plane_audit_alignment.sql`: adds source-aligned audit actor/IP metadata, settings updater references, and append-only audit triggers. It depends on the earlier draft feature tables.
+- `0005_auth_security_primitives.sql`: adds versioned password-hash metadata, revocable/session security fields, encrypted TOTP factor storage, hashed MFA/phone challenges and rate-limit indexes. It does not enable auth routes.
 
 ## Why these are not ready
 
