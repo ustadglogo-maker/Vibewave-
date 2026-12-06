@@ -251,8 +251,8 @@ function AuthPage(){
       setBusy(true)
       try{
         const result=await signInWithEmail({email,password})
-        if(result.user?.user_metadata?.phone&&!result.user?.phone_confirmed_at){setData(v=>({...v,phone:result.user.user_metadata.phone}));setStep('phone');setMsg('Verify your mobile number to finish signing in.')}
-        else if(result.user?.app_metadata?.role==='admin'){await startAdminMfa()}
+        if(result.user?.app_metadata?.role==='admin'){await startAdminMfa()}
+        else if(result.user?.user_metadata?.phone&&!result.user?.phone_confirmed_at){setData(v=>({...v,phone:result.user.user_metadata.phone}));setStep('phone');setMsg('Verify your mobile number to finish signing in.')}
         else{setMsg('You are signed in successfully.');window.location.assign('/app')}
       }catch(err){setMsg(err.message||'Login failed. Check your email and password.')}
       finally{setBusy(false)}
@@ -270,7 +270,7 @@ function AuthPage(){
   const verify=async()=>{
     if(!/^\d{6}$/.test(data.otp.trim())){setMsg('Enter the 6-digit code from your email.');return}
     setBusy(true);setMsg('')
-    try{await verifyEmailSignup({email,token:data.otp});setStep('phone');setMsg('Email verified. Now send an SMS code to verify your phone number.')}
+    try{await verifyEmailSignup({email,token:data.otp});const {data:{user}}=await supabase.auth.getUser();if(user?.app_metadata?.role==='admin'){await startAdminMfa()}else{setStep('phone');setMsg('Email verified. Now send an SMS code to verify your phone number.')}}
     catch(err){setMsg(err.message||'The code could not be verified. Check it and try again.')}
     finally{setBusy(false)}
   }
