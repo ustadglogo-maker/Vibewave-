@@ -81,7 +81,8 @@ function ProfilePage(){
   const [notice,setNotice]=useState('')
   const [myVideos,setMyVideos]=useState([])
   const [videoLoading,setVideoLoading]=useState(true)
-  const [savedVideos,setSavedVideos]=useState([])\n  const [likedVideos,setLikedVideos]=useState([])
+  const [savedVideos,setSavedVideos]=useState([])
+  const [likedVideos,setLikedVideos]=useState([])
   const [profileStats,setProfileStats]=useState({followers:0,following:0,likes:0})
 
   useEffect(()=>{
