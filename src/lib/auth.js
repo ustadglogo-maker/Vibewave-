@@ -37,7 +37,12 @@ export async function signUpWithEmail({ email, password, profile, emailRedirectT
       email: normalizedEmail,
       options: emailRedirectTo ? { emailRedirectTo } : undefined,
     })
-    if (resendError) throw resendError
+    if (resendError) {
+      if (/already confirmed|user is already confirmed/i.test(resendError.message || '')) {
+        return { ...data, alreadyConfirmed: true, confirmationResent: false }
+      }
+      throw resendError
+    }
     return { ...data, confirmationResent: true, resend: resendData }
   }
 
