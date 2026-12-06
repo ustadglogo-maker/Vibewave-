@@ -29,13 +29,13 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 7
+      - run: npm run test:worker
+      - run: npm run test:schema-coverage
+      - run: npm run test:migrations
+      - run: npm run test:staging
       - name: Deploy Cloudflare Pages staging preview
         if: ${{ github.ref == 'refs/heads/cloudflare-migration' && env.CLOUDFLARE_API_TOKEN != '' }}
         run: npx --yes wrangler@4 pages deploy dist --project-name=vibewave-staging --branch=cloudflare-migration
       - name: Explain skipped Pages deployment
         if: ${{ github.ref == 'refs/heads/cloudflare-migration' && env.CLOUDFLARE_API_TOKEN == '' }}
         run: echo 'Build and artifact are ready; add CLOUDFLARE_API_TOKEN to enable Pages preview deployment.'
-      - run: npm run test:worker
-      - run: npm run test:schema-coverage
-      - run: npm run test:migrations
-      - run: npm run test:staging
