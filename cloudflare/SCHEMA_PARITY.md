@@ -93,6 +93,45 @@ Migration `202612060002_platform_control_center.sql` adds:
 - `202612060024`: versioned company/platform settings.
 - `202612060025`: active-account enforcement.
 
+
+## Live D1 inspection — 2026-12-06
+
+Read-only Cloudflare D1 queries are now succeeding. The following is observed directly from `sqlite_master` and `PRAGMA table_info` on database `vibewave-production`; no writes were performed.
+
+### Actual application tables present (12)
+
+`admin_action_audit`, `auth_attempts`, `auth_sessions`, `comments`, `email_verification_tokens`, `follows`, `likes`, `password_reset_tokens`, `platform_settings`, `radio_stations`, `users`, `videos`.
+
+### Live column inventory
+
+| Table | Live D1 columns |
+|---|---|
+| admin_action_audit | id, actor_id, action, target_type, target_id, reason, metadata, created_at |
+| auth_attempts | id, email, ip_hash, succeeded, created_at |
+| auth_sessions | id, user_id, token_hash, expires_at, created_at, last_seen_at |
+| comments | id, video_id, user_id, body, created_at |
+| email_verification_tokens | id, user_id, token_hash, expires_at, consumed_at, created_at |
+| follows | id, follower_id, followed_id, created_at |
+| likes | id, video_id, user_id, created_at |
+| password_reset_tokens | id, user_id, token_hash, expires_at, consumed_at, created_at |
+| platform_settings | setting_key, setting_value, version, updated_at |
+| radio_stations | id, name, country, stream_url, tier, is_active, created_at |
+| users | id, email, username, password_hash, full_name, phone, country, city, date_of_birth, gender, avatar_url, cover_url, bio, role, account_status, is_verified, monetization_enabled, wallet_frozen, created_at, updated_at |
+| videos | id, user_id, media_key, media_type, thumbnail_key, caption, moderation_status, moderation_reason, shadow_hidden, view_count, created_at |
+
+### Confirmed schema mismatches / implementation blockers
+
+- D1 has `radio_stations`; the original PostgreSQL source table is `stations`. Existing Worker radio query correctly targets the D1 name, but a future adapter must explicitly map this.
+- D1 `comments` has no `moderation_status`; the current branch Worker feed query filters comments by that missing column and will fail against the inspected database. Do not deploy that Worker version until corrected or a tested schema migration adds the field.
+- D1 `users` has `role` and `updated_at`, but no `presence_visibility`; it has `account_status`, `is_verified`, `monetization_enabled`, and `wallet_frozen`.
+- D1 `videos` has `media_key`, `media_type`, `thumbnail_key`, `moderation_reason`, `shadow_hidden`, and `view_count`; it does not currently have source audience targeting fields `view_limit`, `audience_gender`, `audience_age_groups`, or `audience_countries`.
+- D1 `admin_action_audit` lacks source fields `actor_type` and `ip_address`.
+- D1 currently contains only the 12 listed application tables; the 40 source feature tables and 14 control-center tables have not been fully represented in this database.
+- D1 authentication tables are Cloudflare-specific implementation tables, not direct PostgreSQL table copies. Their security and token lifecycle still need implementation and tests.
+- The exact D1 table/index inventory query also showed indexes for auth attempts, sessions, videos feed/user, and primary/unique autoindexes. A full foreign-key and index audit remains outstanding.
+
+This inspection supersedes the earlier note that D1 schema introspection was blocked by `SQLITE_AUTH`. The permission issue was resolved for read-only D1 query access on this account.
+
 ## Current Cloudflare implementation blockers
 
 1. Existing D1 introspection returned `SQLITE_AUTH` from the connected Cloudflare API, so the exact deployed D1 columns have not been re-confirmed in this work session.
