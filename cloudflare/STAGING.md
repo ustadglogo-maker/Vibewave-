@@ -34,6 +34,7 @@ The candidate migrations were applied to the empty staging database:
 3. `0003_feed_moderation_metadata.sql`
 4. `0004_control_plane_audit_alignment.sql`
 5. `0005_auth_security_primitives.sql`
+6. `0006_remove_duplicate_admin_feature_flags.sql`
 
 The Wrangler `d1_migrations` history table was initialized with the applied migration names after the SQL was applied through the Cloudflare D1 API. Do not re-run these SQL files manually against this staging database. Use Wrangler migrations for future changes.
 
