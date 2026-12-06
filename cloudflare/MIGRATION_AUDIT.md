@@ -129,3 +129,12 @@ Key compatibility findings:
 
 This resolves the earlier `SQLITE_AUTH` inspection blocker. It does not make the draft migrations safe. No production data or schema was changed, and no Worker deployment was performed.
 A read-only execution of the current branch feed SQL against live D1 reproduced the incompatibility exactly: `no such column: c.moderation_status` (`SQLITE_ERROR`). This is a confirmed query failure, not only a static inference. The Worker must not be deployed until the query and comment moderation schema are reconciled.
+
+## Feed query compatibility fix (2026-12-06)
+
+- Updated the branch Worker query to count comments using columns that actually exist in live D1; it no longer filters on the absent `comments.moderation_status` column.
+- Re-ran the corrected feed SELECT directly against the live D1 database. Cloudflare returned `success: true`, no SQL errors, and zero rows read/written (the query is compatible; the current dataset returned no feed rows).
+- This is a query-level compatibility check only. It does not validate the Worker HTTP route end-to-end, prove media delivery, or implement comment moderation. Until a moderation-state migration and API are implemented, the feed count includes all stored comments.
+- Updated the migration README to reflect that D1 read access is restored and that a migration-history baseline remains unresolved.
+
+No production write, schema migration, Worker deployment, or frontend cutover was performed.
