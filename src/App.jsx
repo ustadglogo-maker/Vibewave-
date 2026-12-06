@@ -20,7 +20,7 @@ function Brand(){return <Link to="/" className="flex items-center gap-2 font-bla
 function Header(){const [open,setOpen]=useState(false);return <header className="sticky top-0 z-40 border-b border-white/10 bg-[#0A0A0A]/90 backdrop-blur-xl"><div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3"><Brand/><nav className="hidden items-center gap-6 text-sm text-zinc-300 md:flex"><a href="/#features">Features</a><a href="/#how">How it works</a><a href="/#safety">Safety</a><a href="/#pricing">Pricing</a></nav><div className="hidden gap-3 md:flex"><Link className="rounded-full border border-white/15 px-4 py-2 text-sm" to="/auth">Log in</Link><Link className="btn-primary text-sm" to="/app">Open VibeWave</Link></div><button className="md:hidden" onClick={()=>setOpen(!open)} aria-label="Toggle menu">{open?<X/>:<Menu/>}</button></div>{open&&<div className="grid gap-3 border-t border-white/10 px-4 py-4 md:hidden"><a href="/#features">Features</a><a href="/#pricing">Pricing</a><Link to="/auth">Log in / Register</Link><Link to="/app">Open VibeWave</Link></div>}</header>}
 function Footer(){
  const [settings,setSettings]=useState({});
- useEffect(()=>{supabase?.rpc('vw_public_platform_settings').then(({data,error})=>{if(!error&&data)setSettings(data)})},[]);
+ useEffect(()=>{if(cloudflarePublicReadsEnabled){cloudflareApi.getPublicSettings().then(payload=>setSettings(payload.settings||{})).catch(()=>{});return}supabase?.rpc('vw_public_platform_settings').then(({data,error})=>{if(!error&&data)setSettings(data)}).catch(()=>{})},[]);
  const support=settings.support_email?.email||'support@ustadgglobalservices.com';
  const companySite=settings.website?.company_site||'www.ustadgglobalservices.com';
  const appSite=settings.website?.app_site||'vibewave.app';
@@ -501,7 +501,7 @@ function DataGate(){return <><PageHeading title={titles['/app/data']} sub="VibeW
 function CompanyPage({type}){
  const defaults={about:['About VibeWave','VibeWave is proudly owned and operated by USTADg Global Services. A clean, safe, family-friendly platform. Watch videos, listen to radio, create and connect.'],privacy:['Privacy Policy','The full privacy notice is being prepared and must be published before public launch.'],terms:['Terms of Service','The complete terms must be reviewed and published before public launch.'],guidelines:['Community Guidelines','No nudity or sexual content. Do not share exploitation, child sexual abuse material, threats, targeted harassment, scams, impersonation or harmful misinformation. Report concerns and respect other members.']};
  const [settings,setSettings]=useState({});
- useEffect(()=>{supabase?.rpc('vw_public_platform_settings').then(({data,error})=>{if(!error&&data)setSettings(data)})},[]);
+ useEffect(()=>{if(cloudflarePublicReadsEnabled){cloudflareApi.getPublicSettings().then(payload=>setSettings(payload.settings||{})).catch(()=>{});return}supabase?.rpc('vw_public_platform_settings').then(({data,error})=>{if(!error&&data)setSettings(data)}).catch(()=>{})},[]);
  const [title,defaultBody]=defaults[type]||defaults.about;
  const body=type==='about'?(settings.about_text?.text||defaultBody):type==='privacy'?(settings.privacy_policy?.text||defaultBody):type==='terms'?(settings.terms_of_service?.text||defaultBody):type==='guidelines'?(settings.community_guidelines?.text||defaultBody):defaultBody;
  const support=settings.support_email?.email||'support@ustadgglobalservices.com';
