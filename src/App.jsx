@@ -87,7 +87,7 @@ function AuthPage(){
       const age=(Date.now()-dob.getTime())/(365.2425*24*60*60*1000)
       if(!data.dateOfBirth||!Number.isFinite(dob.getTime())||age<13){setMsg('You must be at least 13 years old to create a VibeWave account.');return}
       if(age>120){setMsg('Please enter a valid date of birth.');return}
-      if(!/^\\+[1-9]\\d{7,14}$/.test(data.phone.replace(/[\\s()-]/g,''))){setMsg('Enter your phone number with country code, for example +2348012345678.');return}
+      if(!/^\+[1-9]\d{7,14}$/.test(data.phone.replace(/[\s()-]/g,''))){setMsg('Enter your phone number with country code, for example +2348012345678.');return}
       setBusy(true)
       try{
         await signUpWithEmail({email,password,profile:{username:data.username,fullName:data.fullName,phone:data.phone,country,city,dateOfBirth:data.dateOfBirth,gender},emailRedirectTo:window.location.origin+'/auth'})
@@ -100,9 +100,8 @@ function AuthPage(){
     if(tab==='Login'){
       setBusy(true)
       try{
-        await signInWithEmail({email,password})
-        setMsg('You are signed in successfully.')
-        window.location.assign('/app')
+        const result=await signInWithEmail({email,password})
+        if(result.user?.user_metadata?.phone&&!result.user?.phone_confirmed_at){setData(v=>({...v,phone:result.user.user_metadata.phone}));setStep('phone');setMsg('Verify your mobile number to finish signing in.')}else{setMsg('You are signed in successfully.');window.location.assign('/app')}
       }catch(err){setMsg(err.message||'Login failed. Check your email and password.')}
       finally{setBusy(false)}
       return
@@ -116,7 +115,7 @@ function AuthPage(){
   }
   const saveNewPassword=async()=>{if(password.length<8){setMsg('New password must contain at least 8 characters.');return}setBusy(true);setMsg('');try{await updateAccountPassword({password});setMsg('Password updated successfully.');window.location.assign('/app')}catch(err){setMsg(err.message||'Could not update your password.')}finally{setBusy(false)}}
   const verify=async()=>{
-    if(!/^\\d{6}$/.test(data.otp.trim())){setMsg('Enter the 6-digit code from your email.');return}
+    if(!/^\d{6}$/.test(data.otp.trim())){setMsg('Enter the 6-digit code from your email.');return}
     setBusy(true);setMsg('')
     try{await verifyEmailSignup({email,token:data.otp});setStep('phone');setMsg('Email verified. Now send an SMS code to verify your phone number.')}
     catch(err){setMsg(err.message||'The code could not be verified. Check it and try again.')}
@@ -148,9 +147,9 @@ function AuthPage(){
           <label className="flex gap-2 text-xs"><input type="checkbox" checked={terms} onChange={e=>setTerms(e.target.checked)}/>I agree to Terms, Privacy Policy and Community Guidelines, including No Nude and No Fake News rules.</label>
         </>:tab==='Login'?<>{field('Email Address','email','email')}{<label className="block text-sm">Password<div className="mt-1 flex gap-2"><input className="field" type={show?'text':'password'} value={password} onChange={e=>setPassword(e.target.value)} required autoComplete="current-password"/><button type="button" className="rounded-xl bg-white/10 px-3" onClick={()=>setShow(!show)}>{show?'Hide':'Show'}</button></div></label>}</>:field('Email Address','email','email')}
         <button className="btn-primary w-full" type="submit" disabled={busy}>{busy?'Please wait…':tab==='Register'?'Create Account':tab==='Login'?'Login':'Send Reset Link'}</button>
-      </form>:step==='phone'?<div className="space-y-3"><p className="text-sm">Verify this mobile number to complete registration:</p><b>{data.phone}</b><button className="btn-primary w-full" disabled={busy} onClick={sendPhoneCode}>{busy?'Sending…':'Send SMS verification code'}</button><input className="field text-center text-xl tracking-[.4em]" inputMode="numeric" maxLength={6} placeholder="000000" value={data.otp} onChange={e=>update('otp',e.target.value.replace(/\\D/g,'').slice(0,6))}/><button className="btn-primary w-full" disabled={busy} onClick={confirmPhoneCode}>{busy?'Verifying…':'Verify phone and continue'}</button><p className="muted text-xs">SMS delivery requires an active provider configured under Supabase Authentication → Providers → Phone. The code is generated and verified by Supabase Auth.</p></div>:step==='reset'?<div className="space-y-3"><p className="text-sm">Enter a new password for your account.</p><label className="block text-sm">New password<input className="field mt-1" type="password" value={password} onChange={e=>setPassword(e.target.value)} minLength={8} autoComplete="new-password"/></label><button className="btn-primary w-full" disabled={busy} onClick={saveNewPassword}>{busy?'Saving…':'Update password'}</button></div>:<div className="space-y-3">
+      </form>:step==='phone'?<div className="space-y-3"><p className="text-sm">Verify this mobile number to complete registration:</p><b>{data.phone}</b><button className="btn-primary w-full" disabled={busy} onClick={sendPhoneCode}>{busy?'Sending…':'Send SMS verification code'}</button><input className="field text-center text-xl tracking-[.4em]" inputMode="numeric" maxLength={6} placeholder="000000" value={data.otp} onChange={e=>update('otp',e.target.value.replace(/\D/g,'').slice(0,6))}/><button className="btn-primary w-full" disabled={busy} onClick={confirmPhoneCode}>{busy?'Verifying…':'Verify phone and continue'}</button><p className="muted text-xs">SMS delivery requires an active provider configured under Supabase Authentication → Providers → Phone. The code is generated and verified by Supabase Auth.</p></div>:step==='reset'?<div className="space-y-3"><p className="text-sm">Enter a new password for your account.</p><label className="block text-sm">New password<input className="field mt-1" type="password" value={password} onChange={e=>setPassword(e.target.value)} minLength={8} autoComplete="new-password"/></label><button className="btn-primary w-full" disabled={busy} onClick={saveNewPassword}>{busy?'Saving…':'Update password'}</button></div>:<div className="space-y-3">
         <p className="text-sm">Enter the 6-digit code sent to <b>{email}</b>.</p>
-        <input className="field text-center text-xl tracking-[.4em]" inputMode="numeric" maxLength={6} placeholder="000000" value={data.otp} onChange={e=>update('otp',e.target.value.replace(/\\D/g,'').slice(0,6))}/>
+        <input className="field text-center text-xl tracking-[.4em]" inputMode="numeric" maxLength={6} placeholder="000000" value={data.otp} onChange={e=>update('otp',e.target.value.replace(/\D/g,'').slice(0,6))}/>
         <button className="btn-primary w-full" disabled={busy} onClick={verify}>{busy?'Verifying…':'Verify email and continue'}</button>
         <button className="w-full text-sm text-purple-300" disabled={busy} onClick={resend}>Resend verification code</button>
         <button className="w-full text-sm muted" onClick={()=>{setStep('form');setMsg('')}}>Back to registration</button>
