@@ -5,7 +5,7 @@ import { Activity, AudioLines, Bell, CheckCircle2, ChevronRight, CircleUserRound
 const PlayerContext = createContext(null)
 const purple = '#6D28D9'
 const appLinks = [
-  ['/app','Home',Home],['/app/live','Live',Video],['/app/create','Create',Plus],['/app/radio','Radio',Radio],['/app/chat','Chat',MessageCircle],['/app/wallet','Wallet',Wallet],['/app/earnings','Earnings',TrendingUp],['/app/referrals','Referrals',Globe2],['/app/profile','Profile',CircleUserRound],['/app/settings','Settings',Settings]
+  ['/app','Home',Home],['/app/live','Live',Video],['/app/create','Create',Plus],['/app/radio','Radio',Radio],['/app/chat','Chat',MessageCircle],['/app/interactions','Engage',Heart],['/app/replays','Replays',Play],['/app/wallet','Wallet',Wallet],['/app/earnings','Earnings',TrendingUp],['/app/referrals','Referrals',Globe2],['/app/profile','Profile',CircleUserRound],['/app/settings','Settings',Settings]
 ]
 const adminLinks = ['Dashboard','AI Control Center','Approvals Center','Admin Wallet','Data Earnings','Worldwide Withdrawals','Safety Center','Monetization Settings','User Management','Video Management','Templates','Music Library','Ads','Workers','Integrations Hub','Security Center','Feature Control','App Updates','Maintenance Mode','Backup','Company Settings']
 const titles = {
