@@ -26,7 +26,6 @@ APP_ENV = "staging"
 binding = "DB"
 database_name = "vibewave-staging"
 database_id = "3f121ebc-7c8d-48c9-81e0-986d15d2e16a"
-migrations_dir = "cloudflare/migrations"
 
 [[env.staging.r2_buckets]]
 binding = "MEDIA"
