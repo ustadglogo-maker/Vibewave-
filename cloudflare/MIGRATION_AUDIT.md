@@ -1,0 +1,100 @@
+# VibeWave Cloudflare migration audit
+
+Date: 2026-12-06
+Branch: `cloudflare-migration`
+
+## Safety status
+
+- The live Render application and Supabase project have not been changed.
+- The Cloudflare Worker has not been redeployed as part of this audit.
+- No user, video, or other production records have been copied or deleted.
+- The Cloudflare D1 database is a new target, not a complete copy of Supabase.
+
+## Verified frontend dependencies
+
+A scan of `src/App.jsx` found 23 distinct RPC calls:
+
+- `vw_add_video_comment`
+- `vw_admin_dashboard`
+- `vw_admin_get_platform_settings`
+- `vw_admin_list_feature_flags`
+- `vw_admin_list_reports`
+- `vw_admin_list_stations`
+- `vw_admin_list_users`
+- `vw_admin_moderate_comment`
+- `vw_admin_moderate_video`
+- `vw_admin_pending_comments`
+- `vw_admin_pending_videos`
+- `vw_admin_resolve_report`
+- `vw_admin_save_platform_setting`
+- `vw_admin_save_station`
+- `vw_admin_set_feature_flag`
+- `vw_admin_user_action`
+- `vw_list_video_comments`
+- `vw_my_account_status`
+- `vw_public_feed`
+- `vw_public_platform_settings`
+- `vw_submit_report`
+- `vw_toggle_follow`
+- `vw_toggle_video_like`
+
+The same file directly accesses these Supabase resources:
+
+- Tables: `follows`, `likes`, `radio_stations`, `saved_videos`, `users`, `videos`
+- Storage bucket: `vibewave-videos`
+- Auth: session restore, user lookup, auth-state subscription, sign-out, MFA factor listing and unenrollment.
+- Uploads use Supabase Storage's HTTP upload endpoint and signed URLs.
+
+`src/lib/auth.js` additionally relies on Supabase email/password signup and login, signup confirmation/resend, password reset/update, phone OTP via an Edge Function, TOTP enrollment/challenge/verification, and server-managed admin metadata.
+
+## Current Cloudflare target
+
+Verified D1 application tables:
+
+- `admin_action_audit`
+- `auth_attempts`
+- `auth_sessions`
+- `comments`
+- `email_verification_tokens`
+- `follows`
+- `likes`
+- `password_reset_tokens`
+- `platform_settings`
+- `radio_stations`
+- `users`
+- `videos`
+
+Cloudflare's internal `_cf_KV` table is not an application table.
+
+Verified Worker routes currently implemented:
+
+- `GET /health`
+- `GET /api/public/settings`
+- `GET /api/radio/stations`
+- `GET /api/feed`
+- `GET /media/:key`
+
+Other `/api/*` routes currently return HTTP 501.
+
+## Blocking schema/API mismatches
+
+1. Supabase baseline migrations create 40 core application tables plus 14 platform-control tables. The D1 target currently has 12 application tables, so most wallet, chat, live, monetization, ads, data sales, moderation, and admin features do not yet have D1 schema parity.
+2. The frontend expects a `saved_videos` table, but it is absent from D1.
+3. The frontend reads `videos.media_url`; the D1 model stores `media_key` and `thumbnail_key`.
+4. The frontend queries `radio_stations`, which exists in D1, but the original Supabase schema names the source table `stations`. The migration needs an explicit mapping.
+5. The frontend auth client is still Supabase-based. The Cloudflare Worker has no registration, login, email verification, password reset, phone OTP, session, or MFA routes yet.
+6. The current Worker feed implementation is not yet a drop-in replacement for `vw_public_feed`: the UI expects fields such as `creator_name`, `liked_by_me`, and `media_url` and a following-feed mode.
+
+## Safe completion order
+
+1. Finish schema mapping and create repeatable D1 migrations; do not copy production rows until mappings and constraints are validated.
+2. Implement and test Cloudflare auth/session/email verification. Registration must remain unavailable until a verified sending domain and mail provider are configured; do not bypass email verification.
+3. Implement user, profile, feed, likes, comments, follows, saved posts, and private media APIs with authorization and moderation checks.
+4. Implement admin APIs, MFA, audit logging, wallet/finance, chat/live, radio, settings, and remaining feature modules.
+5. Add a frontend API/auth adapter and replace every Supabase call without removing existing screens or controls.
+6. Run build, endpoint, security, migration-count, and user-flow tests against a staging environment.
+7. Only after explicit approval, perform final data sync and cutover. Keep Render/Supabase available for rollback until verification passes.
+
+## Current milestone
+
+This commit is an audit only. It does not claim that the migration or any missing API is complete.
