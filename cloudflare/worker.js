@@ -221,12 +221,12 @@ export default {
         const result = await publicVideoComments(env, commentsMatch[1], url);
         return json(result, result.status || 200, origin);
       }
-      const profileVideosMatch = url.pathname.match(/^\\/api\\/profiles\\/([^/]+)\\/videos$/);
+      const profileVideosMatch = url.pathname.match(/^\/api\/profiles\/([^/]+)\/videos$/);
       if (profileVideosMatch && request.method === "GET") {
         const result = await publicProfileVideos(env, profileVideosMatch[1], url);
         return json(result, result.status || 200, origin);
       }
-      const profileMatch = url.pathname.match(/^\\/api\\/profiles\\/([^/]+)$/);
+      const profileMatch = url.pathname.match(/^\/api\/profiles\/([^/]+)$/);
       if (profileMatch && request.method === "GET") {
         const result = await publicProfile(env, profileMatch[1]);
         return json(result, result.status || 200, origin);
