@@ -74,7 +74,7 @@ function ProfilePage(){
     }
     if(!supabase){setLoading(false);return}
     supabase.auth.getSession().then(({data})=>load(data.session?.user||null))
-    const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{load(session?.user||null)})
+    const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{setTimeout(()=>load(session?.user||null),0)})
     return ()=>{active=false;subscription.unsubscribe()}
   },[])
 
