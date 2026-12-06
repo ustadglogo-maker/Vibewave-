@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test:worker": "node --test cloudflare/worker.test.js",
     "test:migrations": "sh scripts/test-d1-migrations.sh",
-    "test:staging": "node scripts/test-staging-worker.mjs"
+    "test:staging": "node scripts/test-staging-worker.mjs",
+    "test:schema-coverage": "node scripts/check-schema-coverage.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",
