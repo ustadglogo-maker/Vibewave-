@@ -14,3 +14,20 @@ database_id = "ccd9b164-0129-429c-96ef-351de201b4fd"
 [[r2_buckets]]
 binding = "MEDIA"
 bucket_name = "vibewave-media"
+
+[env.staging]
+name = "vibewave-api-staging"
+workers_dev = true
+
+[env.staging.vars]
+APP_ENV = "staging"
+
+[[env.staging.d1_databases]]
+binding = "DB"
+database_name = "vibewave-staging"
+database_id = "3f121ebc-7c8d-48c9-81e0-986d15d2e16a"
+migrations_dir = "cloudflare/migrations"
+
+[[env.staging.r2_buckets]]
+binding = "MEDIA"
+bucket_name = "vibewave-staging-media"
