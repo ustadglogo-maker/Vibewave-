@@ -37,8 +37,7 @@ test("public feed SQL only uses the currently deployed comments columns", async 
   assert.equal(response.status, 200);
   const sql = calls.find((value) => value.includes("FROM videos v"));
   assert.ok(sql, "feed SELECT should be issued");
-  assert.match(sql, /FROM comments c WHERE c\.video_id = v\.id/);
-  assert.doesNotMatch(sql, /c\.moderation_status/);
+  assert.match(sql, /FROM comments c WHERE c\.video_id = v\.id AND c\.moderation_status = 'approved'/);
 });
 
 test("feed maps media keys to API URLs", async () => {
