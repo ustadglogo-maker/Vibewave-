@@ -107,3 +107,10 @@ These migrations are **committed but not applied**. The Worker update is **commi
 ## Current milestone
 
 The next required gate is to validate the SQL migrations against a disposable local D1/SQLite database, then apply them to the Cloudflare target only after backup and schema verification. Authentication and the frontend still use Supabase; this migration remains incomplete.
+
+
+## Schema parity correction (2026-12-06)
+
+A deeper comparison against the original Supabase migration files confirmed that the committed `0002` and `0003` SQL files are preliminary scaffolds, not safe production migrations. They do not yet reproduce every original field, constraint, type, trigger, or authorization rule. The D1 schema introspection attempt in this session returned `SQLITE_AUTH`, so the existing live D1 columns could not be verified. The migration README now explicitly prohibits production application. A detailed source-of-truth inventory and blocker list is in `cloudflare/SCHEMA_PARITY.md`.
+
+No migrations were applied and no production deployment was performed. The correct next gate is to restore D1 read/introspection access, baseline the existing schema, and replace the draft migrations with a faithful, tested migration chain.
