@@ -25,15 +25,35 @@ run_sql cloudflare/migrations/0003_feed_moderation_metadata.sql
 echo "Applying control-plane audit alignment to disposable D1..."
 run_sql cloudflare/migrations/0004_control_plane_audit_alignment.sql
 
-echo "Checking foreign-key definitions and required tables..."
-npx --yes wrangler@4 d1 execute vibewave-production \
-  --local \
-  --persist-to "$STATE_DIR" \
-  --command "PRAGMA foreign_key_check;"
+echo "Checking foreign-key integrity and expected migration artifacts..."
+assert_sql() {
+  SQL="$1"
+  EXPECTED="$2"
+  OUTPUT="$(npx --yes wrangler@4 d1 execute vibewave-production --local --persist-to "$STATE_DIR" --command "$SQL")"
+  printf '%s\\n' "$OUTPUT"
+  printf '%s\\n' "$OUTPUT" | grep -q "$EXPECTED" || {
+    echo "Migration assertion failed: expected $EXPECTED" >&2
+    exit 1
+  }
+}
 
-npx --yes wrangler@4 d1 execute vibewave-production \
-  --local \
-  --persist-to "$STATE_DIR" \
-  --command "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('users','videos','comments','wallet_transactions','marketplace_orders','platform_feature_flags') ORDER BY name;"
+assert_sql "SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM pragma_foreign_key_check) THEN 'FK_CHECK_OK' ELSE 'FK_CHECK_FAIL' END AS result;" "FK_CHECK_OK"
+assert_sql "SELECT CASE WHEN (SELECT COUNT(*) FROM pragma_table_info('admin_action_audit') WHERE name IN ('actor_type','ip_address')) = 2 THEN 'AUDIT_COLUMNS_OK' ELSE 'AUDIT_COLUMNS_FAIL' END AS result;" "AUDIT_COLUMNS_OK"
+assert_sql "SELECT CASE WHEN (SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name IN ('admin_action_audit_no_update','admin_action_audit_no_delete')) = 2 THEN 'AUDIT_TRIGGERS_OK' ELSE 'AUDIT_TRIGGERS_FAIL' END AS result;" "AUDIT_TRIGGERS_OK"
+assert_sql "SELECT CASE WHEN (SELECT COUNT(*) FROM pragma_table_info('platform_settings') WHERE name='updated_by') = 1 AND (SELECT COUNT(*) FROM pragma_table_info('platform_feature_flags') WHERE name='updated_by') = 1 THEN 'SETTINGS_ACTOR_COLUMNS_OK' ELSE 'SETTINGS_ACTOR_COLUMNS_FAIL' END AS result;" "SETTINGS_ACTOR_COLUMNS_OK"
+
+npx --yes wrangler@4 d1 execute vibewave-production --local --persist-to "$STATE_DIR" \
+  --command "INSERT INTO admin_action_audit (id, action) VALUES ('migration-test-audit', 'migration_test');"
+if npx --yes wrangler@4 d1 execute vibewave-production --local --persist-to "$STATE_DIR" \
+  --command "UPDATE admin_action_audit SET action='tampered' WHERE id='migration-test-audit';" >/dev/null 2>&1; then
+  echo "Audit update trigger did not block mutation." >&2
+  exit 1
+fi
+if npx --yes wrangler@4 d1 execute vibewave-production --local --persist-to "$STATE_DIR" \
+  --command "DELETE FROM admin_action_audit WHERE id='migration-test-audit';" >/dev/null 2>&1; then
+  echo "Audit delete trigger did not block mutation." >&2
+  exit 1
+fi
+echo "Append-only audit triggers blocked UPDATE and DELETE as expected."
 
 echo "Disposable D1 migration smoke test completed."
