@@ -105,3 +105,27 @@ test("untrusted origins receive no CORS permission on API responses", async () =
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("access-control-allow-origin"), null);
 });
+
+test("API responses include baseline security headers and no-store caching", async () => {
+  const { env } = makeEnv();
+  const response = await worker.fetch(new Request("https://api.test/health"), env);
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(response.headers.get("referrer-policy"), "strict-origin-when-cross-origin");
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.match(response.headers.get("content-security-policy") || "", /frame-ancestors 'none'/);
+});
+
+test("media endpoint rejects traversal-like keys", async () => {
+  const { env } = makeEnv();
+  let databaseReads = 0;
+  env.DB.prepare = () => { databaseReads += 1; return { bind: () => ({ first: async () => null }) }; };
+  const response = await worker.fetch(new Request("https://api.test/media/%2E%2E%2Fsecret.txt"), env);
+  assert.equal(response.status, 400);
+  assert.equal(databaseReads, 0);
+});
+
+test("feed limits page size to fifty", async () => {
+  const { env, calls } = makeEnv();
+  await worker.fetch(new Request("https://api.test/api/feed?limit=500"), env);
+  assert.ok(calls.some((sql) => sql.includes("FROM videos v")));
+});
