@@ -41,7 +41,7 @@ The migration chain is also tested in CI on a disposable local D1 database using
 
 ## Staging API routes currently deployed
 
-- `GET /health`
+- `GET /health` (checks both D1 and R2 bindings)
 - `GET /api/public/settings`
 - `GET /api/radio/stations`
 - `GET /api/feed` (for-you feed only; following feed remains blocked pending auth)
