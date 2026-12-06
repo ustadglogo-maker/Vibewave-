@@ -98,6 +98,25 @@ test("public video comments hide comments for unavailable videos", async () => {
 });
 
 
+
+test("public feed rejects malformed compound cursors", async () => {
+  const { env } = makeEnv();
+  const response = await worker.fetch(new Request("https://api.test/api/feed?cursor=not-a-cursor"), env);
+  assert.equal(response.status, 400);
+});
+
+test("public comments reject malformed compound cursors", async () => {
+  const { env } = makeEnv();
+  const response = await worker.fetch(new Request("https://api.test/api/videos/video-1/comments?cursor=not-a-cursor"), env);
+  assert.equal(response.status, 400);
+});
+
+test("public profile videos reject malformed compound cursors", async () => {
+  const { env } = makeEnv();
+  const response = await worker.fetch(new Request("https://api.test/api/profiles/creator/videos?cursor=not-a-cursor"), env);
+  assert.equal(response.status, 400);
+});
+
 test("public profile query exposes only public profile fields", async () => {
   const { env, calls } = makeEnv();
   const response = await worker.fetch(new Request("https://api.test/api/profiles/creator"), env);
