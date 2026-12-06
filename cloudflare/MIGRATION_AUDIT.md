@@ -128,3 +128,4 @@ Key compatibility findings:
 - No D1 migration-history table was found in the inspected database. Migration baseline/reconciliation is required before enabling Wrangler migrations.
 
 This resolves the earlier `SQLITE_AUTH` inspection blocker. It does not make the draft migrations safe. No production data or schema was changed, and no Worker deployment was performed.
+A read-only execution of the current branch feed SQL against live D1 reproduced the incompatibility exactly: `no such column: c.moderation_status` (`SQLITE_ERROR`). This is a confirmed query failure, not only a static inference. The Worker must not be deployed until the query and comment moderation schema are reconciled.
