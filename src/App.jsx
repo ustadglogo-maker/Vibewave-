@@ -310,7 +310,7 @@ function AuthPage(){
         <button className="btn-primary w-full" disabled={busy} onClick={verify}>{busy?'Verifying…':'Verify email and continue'}</button>
         <button className="w-full text-sm text-purple-300" disabled={busy} onClick={resend}>Resend verification code</button>
         <button className="w-full text-sm muted" onClick={()=>{setStep('form');setMsg('')}}>Back to registration</button>
-        <p className="muted text-xs">Email verification is active. After email confirmation, phone verification is required.</p>
+        <p className="muted text-xs">Email verification is required to activate your account. Phone verification is optional and is not needed to continue registration.</p>
       </div>}
       {msg&&<p className="mt-4 rounded-xl bg-white/5 p-3 text-sm text-yellow-200" role="status">{msg}</p>}
     </Card>
