@@ -100,8 +100,10 @@ async function publicVideoComments(env, videoId, url) {
     return { error: "Invalid video id", status: 400 };
   }
   const video = await env.DB.prepare(`
-    SELECT id FROM videos
-    WHERE id = ? AND moderation_status = 'approved' AND shadow_hidden = 0
+    SELECT v.id FROM videos v
+    JOIN users u ON u.id = v.user_id
+    WHERE v.id = ? AND v.moderation_status = 'approved' AND v.shadow_hidden = 0
+      AND u.account_status = 'active'
     LIMIT 1
   `).bind(videoId).first();
   if (!video) return { error: "Video not found", status: 404 };
@@ -263,7 +265,11 @@ export default {
       if (url.pathname.startsWith("/media/") && request.method === "GET") {
         const key = decodeURIComponent(url.pathname.slice("/media/".length));
         if (!key || key.includes("..") || key.startsWith("/")) return json({ error: "Invalid media key" }, 400, origin);
-        const allowed = await env.DB.prepare("SELECT 1 AS ok FROM videos WHERE moderation_status = 'approved' AND shadow_hidden = 0 AND (media_key = ? OR thumbnail_key = ?) LIMIT 1").bind(key, key).first();
+        const allowed = await env.DB.prepare("SELECT 1 AS ok FROM videos v
+          JOIN users u ON u.id = v.user_id
+          WHERE v.moderation_status = 'approved' AND v.shadow_hidden = 0
+            AND u.account_status = 'active'
+            AND (v.media_key = ? OR v.thumbnail_key = ?) LIMIT 1").bind(key, key).first();
         if (!allowed) return json({ error: "Media not found" }, 404, origin);
         const object = await env.MEDIA.get(key);
         if (!object) return json({ error: "Media not found" }, 404, origin);
