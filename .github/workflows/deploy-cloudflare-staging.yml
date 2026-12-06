@@ -1,0 +1,54 @@
+name: Deploy VibeWave Cloudflare staging frontend
+
+on:
+  push:
+    branches:
+      - cloudflare-migration
+    paths:
+      - "src/**"
+      - "public/**"
+      - "index.html"
+      - "package.json"
+      - "vite.config.*"
+      - ".github/workflows/deploy-cloudflare-staging.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    env:
+      CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install
+      - name: Build staging frontend against Cloudflare API
+        run: npm run build
+        env:
+          VITE_CLOUDFLARE_PUBLIC_READS: "true"
+          VITE_CLOUDFLARE_API_URL: "https://vibewave-api-staging.chatza.workers.dev"
+      - name: Upload staging build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vibewave-cloudflare-pages-staging
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Deploy preview to Cloudflare Pages
+        if: ${{ env.CF_API_TOKEN != '' }}
+        uses: cloudflare/pages-action@v1
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: "8f6927d6a26a8dc4ae336e7aff7ad25c"
+          projectName: "vibewave-staging"
+          directory: "dist"
+          gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+          branch: "cloudflare-migration"
+      - name: Explain skipped Pages deployment
+        if: ${{ env.CF_API_TOKEN == '' }}
+        run: echo "Build succeeded; add the CLOUDFLARE_API_TOKEN GitHub Actions secret to enable Pages preview deployment."
