@@ -201,7 +201,8 @@ export default {
     try {
       if (url.pathname === "/health" && request.method === "GET") {
         await env.DB.prepare("SELECT 1 AS ok").first();
-        return json({ ok: true, service: "vibewave-api", database: "connected", environment: env.APP_ENV || "production" }, 200, origin);
+        await env.MEDIA.list({ limit: 1 });
+        return json({ ok: true, service: "vibewave-api", database: "connected", media_storage: "connected", environment: env.APP_ENV || "production" }, 200, origin);
       }
       if (url.pathname === "/api/public/settings" && request.method === "GET") {
         const result = await env.DB.prepare("SELECT setting_key, setting_value FROM platform_settings").all();
