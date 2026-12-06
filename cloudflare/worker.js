@@ -24,12 +24,16 @@ function json(data, status = 200, origin = null) {
 async function publicFeed(env, url) {
   const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 20), 1), 50);
   const cursor = url.searchParams.get("cursor");
+  const mode = url.searchParams.get("feed_mode") || "for_you";
+  if (mode !== "for_you") {
+    return { error: "Following feed requires an authenticated Cloudflare session and is not enabled yet." , status: 501 };
+  }
   const result = await env.DB.prepare(`
     SELECT v.id, v.caption, v.media_type, v.media_key, v.thumbnail_key,
            v.view_count, v.created_at,
            u.id AS creator_id, u.username, u.full_name, u.avatar_url,
            (SELECT COUNT(*) FROM likes l WHERE l.video_id = v.id) AS like_count,
-           (SELECT COUNT(*) FROM comments c WHERE c.video_id = v.id) AS comment_count
+           (SELECT COUNT(*) FROM comments c WHERE c.video_id = v.id AND c.moderation_status = 'approved') AS comment_count
     FROM videos v
     JOIN users u ON u.id = v.user_id
     WHERE v.moderation_status = 'approved'
@@ -39,16 +43,28 @@ async function publicFeed(env, url) {
     ORDER BY v.created_at DESC
     LIMIT ?
   `).bind(cursor, cursor, limit).all();
+  const origin = url.origin;
+  const data = (result.results || []).map((v) => ({
+    id: v.id,
+    title: v.caption || "",
+    caption: v.caption || "",
+    media_type: v.media_type,
+    media_url: v.media_key ? origin + "/media/" + encodeURIComponent(v.media_key) : null,
+    thumbnail_url: v.thumbnail_key ? origin + "/media/" + encodeURIComponent(v.thumbnail_key) : null,
+    view_count: v.view_count,
+    like_count: v.like_count,
+    comment_count: v.comment_count,
+    liked_by_me: false,
+    followed_by_me: false,
+    creator_id: v.creator_id,
+    creator_name: v.full_name || v.username || "VibeWave creator",
+    username: v.username,
+    avatar_url: v.avatar_url,
+    created_at: v.created_at,
+  }));
   return {
-    items: (result.results || []).map((v) => ({
-      id: v.id, title: v.caption || "", caption: v.caption || "",
-      media_type: v.media_type,
-      video_url: v.media_key ? `/media/${encodeURIComponent(v.media_key)}` : null,
-      thumbnail_url: v.thumbnail_key ? `/media/${encodeURIComponent(v.thumbnail_key)}` : null,
-      view_count: v.view_count, like_count: v.like_count, comment_count: v.comment_count,
-      created_at: v.created_at,
-      user: { id: v.creator_id, username: v.username, full_name: v.full_name, avatar_url: v.avatar_url },
-    })),
+    data,
+    items: data,
     next_cursor: result.results?.length === limit ? result.results[result.results.length - 1].created_at : null,
   };
 }
@@ -83,7 +99,7 @@ export default {
         const result = await env.DB.prepare("SELECT id, name, country, stream_url, tier FROM radio_stations WHERE is_active = 1 ORDER BY name").all();
         return json({ stations: result.results || [] }, 200, origin);
       }
-      if (url.pathname === "/api/feed" && request.method === "GET") return json(await publicFeed(env, url), 200, origin);
+      if (url.pathname === "/api/feed" && request.method === "GET") { const feed = await publicFeed(env, url); return json(feed, feed.status || 200, origin); }
       if (url.pathname.startsWith("/media/") && request.method === "GET") {
         const key = decodeURIComponent(url.pathname.slice("/media/".length));
         if (!key || key.includes("..") || key.startsWith("/")) return json({ error: "Invalid media key" }, 400, origin);
