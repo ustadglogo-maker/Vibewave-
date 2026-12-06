@@ -236,10 +236,10 @@ function AuthPage(){
       const age=(Date.now()-dob.getTime())/(365.2425*24*60*60*1000)
       if(!data.dateOfBirth||!Number.isFinite(dob.getTime())||age<13){setMsg('You must be at least 13 years old to create a VibeWave account.');return}
       if(age>120){setMsg('Please enter a valid date of birth.');return}
-      if(!/^\+[1-9]\d{7,14}$/.test(data.phone.replace(/[\s()-]/g,''))){setMsg('Enter your phone number with country code, for example +2348012345678.');return}
+      if(data.phone.trim()&&!/^\+[1-9]\d{7,14}$/.test(data.phone.replace(/[\s()-]/g,''))){setMsg('Enter a valid phone number with country code, for example +2348012345678, or leave it blank for now.');return}
       setBusy(true)
       try{
-        await signUpWithEmail({email,password,profile:{username:data.username,fullName:data.fullName,phone:data.phone,country,city,dateOfBirth:data.dateOfBirth,gender},emailRedirectTo:window.location.origin+'/auth'})
+        await signUpWithEmail({email,password,profile:{username:data.username,fullName:data.fullName,phone:data.phone,country,city:data.city,dateOfBirth:data.dateOfBirth,gender},emailRedirectTo:window.location.origin+'/auth'})
         setStep('verify')
         setMsg('Account registration started. Check your email for a confirmation link or 6-digit code. After email confirmation, you will verify your phone by SMS.')
       }catch(err){setMsg(err.message||'Could not create your account. Please try again.')}
@@ -254,7 +254,7 @@ function AuthPage(){
         if(accountError)throw accountError
         if(accountStatus?.status!=='active'){await signOut();throw new Error('This VibeWave account is '+accountStatus?.status+'. Contact support if you believe this is an error.')}
         if(result.user?.app_metadata?.role==='admin'){await startAdminMfa()}
-        else if(result.user?.user_metadata?.phone&&!result.user?.phone_confirmed_at){setData(v=>({...v,phone:result.user.user_metadata.phone}));setStep('phone');setMsg('Verify your mobile number to finish signing in.')}
+        
         else{setMsg('You are signed in successfully.');window.location.assign('/app')}
       }catch(err){setMsg(err.message||'Login failed. Check your email and password.')}
       finally{setBusy(false)}
@@ -272,7 +272,7 @@ function AuthPage(){
   const verify=async()=>{
     if(!/^\d{6}$/.test(data.otp.trim())){setMsg('Enter the 6-digit code from your email.');return}
     setBusy(true);setMsg('')
-    try{await verifyEmailSignup({email,token:data.otp});const {data:{user}}=await supabase.auth.getUser();if(user?.app_metadata?.role==='admin'){await startAdminMfa()}else{setStep('phone');setMsg('Email verified. Now send an SMS code to verify your phone number.')}}
+    try{await verifyEmailSignup({email,token:data.otp});const {data:{user}}=await supabase.auth.getUser();if(user?.app_metadata?.role==='admin'){await startAdminMfa()}else{setMsg('Email verified. Your VibeWave account is ready. Phone verification will be available when SMS delivery is configured.');window.location.assign('/app')}}
     catch(err){setMsg(err.message||'The code could not be verified. Check it and try again.')}
     finally{setBusy(false)}
   }
@@ -293,7 +293,7 @@ function AuthPage(){
           {field('Full Name','fullName')}
           {field('Unique Username','username')}
           {field('Email Address','email','email')}
-          {field('Phone with country code','phone','tel')}
+          {field('Phone with country code (optional for now)','phone','tel',false)}
           {field('Date of Birth','dateOfBirth','date')}
           <label className="block text-sm">Country<select className="field mt-1" value={country} onChange={e=>setCountry(e.target.value)}>{['Nigeria','Ghana','Kenya','South Africa','United States','United Kingdom','Canada','India','Other'].map(x=><option key={x}>{x}</option>)}</select></label>
           {field('City','city')}
