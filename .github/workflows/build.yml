@@ -14,6 +14,11 @@ jobs:
           node-version: 20
       - run: npm install
       - run: npm run build
+      - name: Build staging frontend with Cloudflare public reads enabled
+        run: npm run build
+        env:
+          VITE_CLOUDFLARE_PUBLIC_READS: 'true'
+          VITE_CLOUDFLARE_API_URL: 'https://vibewave-api-staging.chatza.workers.dev'
       - run: npm run test:worker
       - run: npm run test:migrations
       - run: npm run test:staging
