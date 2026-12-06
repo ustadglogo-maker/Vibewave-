@@ -206,6 +206,7 @@ function SettingsPage(){return <><PageHeading title="Settings & Privacy" sub="Yo
 function AIControlPanel(){return <div className="space-y-4"><Card title="AI moderation service unavailable"><p className="muted text-sm">No AI scanning is currently connected. The switches and activity feed are intentionally hidden so the platform does not claim to scan content when it cannot.</p><p className="mt-3 text-xs text-yellow-200">Before public uploads are enabled, connect and test image/video moderation, child-safety escalation, fake-news review, appeals and audit logging. Human review remains required.</p></Card></div>}
 function SimplePage({path}){const title=titles[path]||path.split('/').pop();return <><PageHeading title={title} sub="This VibeWave feature is not enabled yet."/><Card title="Feature unavailable"><p className="muted text-sm">This section will become active when its real database workflow, permissions, moderation and service integrations have been completed. No sample records, fake controls or pretend transactions are shown.</p></Card></>}
 function AuthPage(){
+  const navigate=useNavigate()
   const [tab,setTab]=useState('Register')
   const [step,setStep]=useState('form')
   const [msg,setMsg]=useState('')
@@ -220,7 +221,7 @@ function AuthPage(){
   const [country,setCountry]=useState('NG')
   const [gender,setGender]=useState('')
   const [data,setData]=useState({email:'',username:'',fullName:'',phone:'',dateOfBirth:'',city:'',otp:''})
-  useEffect(()=>{if(!supabase)return;let active=true;let adminMfaStarted=false;const handle=(event,session)=>{if(event==='PASSWORD_RECOVERY'){setTab('Forgot password');setStep('reset');setMsg('Choose a new password for your VibeWave account.')}else if(session&&['SIGNED_IN','INITIAL_SESSION'].includes(event)){if(session.user?.app_metadata?.role==='admin'){if(event==='INITIAL_SESSION'&&!adminMfaStarted){adminMfaStarted=true;setTimeout(()=>{if(active)startAdminMfa().catch(err=>{if(active)setMsg(err.message||'Could not start administrator verification.')})},0)}return}window.location.assign('/app')}};supabase.auth.getSession().then(({data})=>{if(active&&data.session)handle('INITIAL_SESSION',data.session)});const {data:{subscription}}=supabase.auth.onAuthStateChange(handle);return ()=>{active=false;subscription.unsubscribe()}},[])
+  useEffect(()=>{if(!supabase)return;let active=true;let adminMfaStarted=false;const handle=(event,session)=>{if(event==='PASSWORD_RECOVERY'){setTab('Forgot password');setStep('reset');setMsg('Choose a new password for your VibeWave account.')}else if(session&&['SIGNED_IN','INITIAL_SESSION'].includes(event)){if(session.user?.app_metadata?.role==='admin'){if(event==='INITIAL_SESSION'&&!adminMfaStarted){adminMfaStarted=true;setTimeout(()=>{if(active)startAdminMfa().catch(err=>{if(active)setMsg(err.message||'Could not start administrator verification.')})},0)}return}navigate('/app',{replace:true})}};supabase.auth.getSession().then(({data})=>{if(active&&data.session)handle('INITIAL_SESSION',data.session)});const {data:{subscription}}=supabase.auth.onAuthStateChange(handle);return ()=>{active=false;subscription.unsubscribe()}},[])
   const strength=password.length>=12?'Strong':password.length>=8?'Good':'Weak'
   const update=(key,value)=>setData(v=>({...v,[key]:value}))
   const email=data.email.trim().toLowerCase()
@@ -277,7 +278,7 @@ function AuthPage(){
     }catch(err){setMsg(err.message||'Could not request a password reset.')}
     finally{setBusy(false)}
   }
-  const verifyAdminMfa=async()=>{if(!/^\d{6}$/.test(mfaCode)){setMsg('Enter the 6-digit authenticator code.');return}setBusy(true);setMsg('');try{await verifyTotp({factorId:mfaFactorId,code:mfaCode});window.location.assign('/admin')}catch(err){setMsg(err.message||'Administrator verification failed.')}finally{setBusy(false)}}
+  const verifyAdminMfa=async()=>{if(!/^\d{6}$/.test(mfaCode)){setMsg('Enter the 6-digit authenticator code.');return}setBusy(true);setMsg('');try{await verifyTotp({factorId:mfaFactorId,code:mfaCode});navigate('/admin',{replace:true})}catch(err){setMsg(err.message||'Administrator verification failed.')}finally{setBusy(false)}}
   const saveNewPassword=async()=>{if(password.length<8){setMsg('New password must contain at least 8 characters.');return}setBusy(true);setMsg('');try{await updateAccountPassword({password});setMsg('Password updated successfully.');window.location.assign('/app')}catch(err){setMsg(err.message||'Could not update your password.')}finally{setBusy(false)}}
   const verify=async()=>{
     if(!/^\d{6}$/.test(data.otp.trim())){setMsg('Enter the 6-digit code from your email.');return}
