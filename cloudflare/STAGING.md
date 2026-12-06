@@ -12,6 +12,14 @@
 - Region: EU / WEUR
 - Worker environment variable: `APP_ENV=staging`
 
+## Frontend staging target
+
+- Cloudflare Pages project: `vibewave-staging`
+- Pages URL: https://vibewave-staging.pages.dev
+- Direct-upload project created; Git-based Pages connection is currently blocked by a Cloudflare Pages Git installation error.
+- A GitHub Actions workflow is ready to build the Cloudflare-enabled frontend and deploy a preview from `cloudflare-migration`.
+- To enable the deployment, add a scoped Cloudflare API token as the GitHub Actions repository secret `CLOUDFLARE_API_TOKEN`. Do not paste the token into chat or commit it. The token needs Cloudflare Pages Edit permission for this account.
+
 ## Database setup
 
 The four candidate migrations were applied to the empty staging database:
@@ -41,5 +49,5 @@ The migration chain is also tested in CI on a disposable local D1 database using
 - The existing production D1 database and production R2 bucket were not modified.
 - The Render/Supabase frontend remains the live application.
 - No public registration, login, password reset, upload, chat, wallet, payment, or admin write routes are enabled in staging.
-- The staging Worker is not a production replacement. Full auth, feature parity, data migration, browser testing, and final cutover remain required.
+- The staging Worker and Pages project are not a production replacement. Full auth, feature parity, data migration, browser testing, and final cutover remain required.
 - No paid Cloudflare plan was enabled and no custom domain was attached.
