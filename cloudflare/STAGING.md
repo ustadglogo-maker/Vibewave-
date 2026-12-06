@@ -22,14 +22,15 @@
 
 ## Database setup
 
-The four candidate migrations were applied to the empty staging database:
+The candidate migrations were applied to the empty staging database:
 
 1. `0001_core.sql`
 2. `0002_feature_schema.sql`
 3. `0003_feed_moderation_metadata.sql`
 4. `0004_control_plane_audit_alignment.sql`
+5. `0005_auth_security_primitives.sql`
 
-The Wrangler `d1_migrations` history table was initialized with these four applied migration names after the SQL was applied through the Cloudflare D1 API. Do not re-run these SQL files manually against this staging database. Use Wrangler migrations for future changes.
+The Wrangler `d1_migrations` history table was initialized with the applied migration names after the SQL was applied through the Cloudflare D1 API. Do not re-run these SQL files manually against this staging database. Use Wrangler migrations for future changes.
 
 The migration chain is also tested in CI on a disposable local D1 database using Wrangler's migration runner, including migration-history, foreign-key, audit-column, and append-only trigger checks.
 
@@ -48,6 +49,6 @@ The migration chain is also tested in CI on a disposable local D1 database using
 
 - The existing production D1 database and production R2 bucket were not modified.
 - The Render/Supabase frontend remains the live application.
-- No public registration, login, password reset, upload, chat, wallet, payment, or admin write routes are enabled in staging.
+- No public registration, login, password reset, upload, chat, wallet, payment, or admin write routes are enabled in staging. The PBKDF2 benchmark route used for CPU testing was removed after the test.
 - The staging Worker and Pages project are not a production replacement. Full auth, feature parity, data migration, browser testing, and final cutover remain required.
 - No paid Cloudflare plan was enabled and no custom domain was attached.
