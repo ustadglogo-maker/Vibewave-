@@ -1,0 +1,15 @@
+name = "vibewave-api"
+main = "cloudflare/worker.js"
+compatibility_date = "2026-12-06"
+
+[vars]
+APP_ENV = "production"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "vibewave-production"
+database_id = "ccd9b164-0129-429c-96ef-351de201b4fd"
+
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "vibewave-media"
