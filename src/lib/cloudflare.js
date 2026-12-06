@@ -28,6 +28,16 @@ export const cloudflareApi = {
   health: () => request("/health"),
   getPublicSettings: () => request("/api/public/settings"),
   getRadioStations: () => request("/api/radio/stations"),
+  getPublicProfile: (username) => {
+    if (!username) throw new Error("A username is required.");
+    return request(`/api/profiles/${encodeURIComponent(username)}`);
+  },
+  getPublicProfileVideos: ({ username, limit = 20, cursor = null }) => {
+    if (!username) throw new Error("A username is required.");
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (cursor) params.set("cursor", cursor);
+    return request(`/api/profiles/${encodeURIComponent(username)}/videos?${params.toString()}`);
+  },
   getVideoComments: ({ videoId, limit = 50, cursor = null }) => {
     if (!videoId) throw new Error("A video id is required.");
     const params = new URLSearchParams({ limit: String(limit) });
