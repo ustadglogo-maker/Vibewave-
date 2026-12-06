@@ -128,7 +128,7 @@ This route depends on the staged D1 moderation metadata migration (`0003_feed_mo
 
 The React app now has an opt-in `VITE_CLOUDFLARE_PUBLIC_READS=true` switch. When enabled:
 
-- The For You feed reads from the Cloudflare Worker using cursor pagination.
+- The For You feed reads from the Cloudflare Worker using stable compound cursor pagination. For signed-in users, liked/followed state is temporarily hydrated from Supabase until Cloudflare auth and write endpoints are ready.
 - Approved video comments read from the Cloudflare endpoint.
 - Public platform settings read from Cloudflare.
 - Active radio stations read from Cloudflare.
