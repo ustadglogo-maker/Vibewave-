@@ -19,7 +19,7 @@ function makeEnv({ rows = [] } = {}) {
       };
     },
   };
-  return { env: { DB, APP_ENV: "test", MEDIA: { get: async () => null } }, calls };
+  return { env: { DB, APP_ENV: "test", MEDIA: { get: async () => null, list: async () => ({ objects: [] }) } }, calls };
 }
 
 test("health checks the D1 binding", async () => {
@@ -27,7 +27,7 @@ test("health checks the D1 binding", async () => {
   const response = await worker.fetch(new Request("https://api.test/health"), env);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
-    ok: true, service: "vibewave-api", database: "connected", environment: "test",
+    ok: true, service: "vibewave-api", database: "connected", media_storage: "connected", environment: "test",
   });
 });
 
