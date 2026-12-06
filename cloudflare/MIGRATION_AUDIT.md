@@ -145,3 +145,23 @@ No production write, schema migration, Worker deployment, or frontend cutover wa
 - Added `npm run test:worker` and included it in the existing GitHub Actions build workflow.
 - CI now also listens to pushes on `cloudflare-migration`, in addition to main and pull requests to main.
 - The test suite has been committed, but no GitHub Actions run is visible yet for the latest branch commit. Do not treat these tests as passed until the run completes successfully.
+
+
+## Staging deployment verification (2026-12-06, latest)
+
+- Commit `b0d6eb58ae8dbfaaeee01802ee3d546e50e8eb4a` fixes the multiline SQL string used by the public-media authorization query.
+- GitHub Actions run [47709329530](https://github.com/ustadglogo-maker/Vibewave-/actions/runs/47709329530) completed successfully. The frontend build, Cloudflare-enabled staging build, Worker tests, schema coverage, migration tests, staging smoke tests, staging Worker deployment, and Pages preview deployment all passed.
+- The latest Pages preview is https://3e8e9092.vibewave-staging.pages.dev. Its deployment metadata identifies the same commit.
+- The staging Worker is https://vibewave-api-staging.chatza.workers.dev.
+- This confirms deployment of the current limited staging implementation only. It does not mean the Cloudflare migration is complete or that the full application is running independently of Supabase.
+- Production Render/Supabase remains unchanged. No production data copy, production D1 migration, production Worker deployment, PR merge, or production cutover occurred.
+
+## Remaining migration blockers after this staging release
+
+1. Reconcile and complete the D1 schema from the original Supabase migrations; the current feature-schema SQL is still a draft and must not be treated as parity.
+2. Implement secure identity/session verification before any authenticated write route. Do not enable public registration until outbound email is verified; defer sender-domain configuration as requested.
+3. Implement and test all user-facing routes: account/session, profile editing, likes, follows, saved videos, comment creation, reports, uploads/media completion, chat, and account status.
+4. Implement admin routes with server-side role checks, fresh MFA assurance, atomic moderation, and audit logging.
+5. Implement the remaining platform modules (wallet/finance, live/replays, monetization, referrals, data services, marketplace, ads, and radio administration) against source-of-truth schema mappings.
+6. Replace all remaining Supabase frontend calls only after route parity and user-flow tests pass.
+7. Run a full staging acceptance suite, reconcile and migrate data with verified counts, then request explicit approval before any production cutover.
