@@ -219,12 +219,18 @@ export default {
     const origin = request.headers.get("Origin");
     if (request.method === "OPTIONS") {
       if (origin && !isAllowedOrigin(origin)) return new Response(null, { status: 403 });
-      return new Response(null, { status: 204, headers: {
-        "access-control-allow-origin": origin || "null",
+      const preflightHeaders = new Headers({
         "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
         "access-control-allow-headers": "Content-Type, Authorization",
-        "access-control-max-age": "86400", "vary": "Origin",
-      }});
+        "access-control-max-age": "86400",
+        "vary": "Origin",
+      });
+      // A missing Origin is valid for non-browser clients, but must never be
+      // reflected as the literal origin "null".
+      if (origin && isAllowedOrigin(origin)) {
+        preflightHeaders.set("access-control-allow-origin", origin);
+      }
+      return new Response(null, { status: 204, headers: preflightHeaders });
     }
     const url = new URL(request.url);
     try {
