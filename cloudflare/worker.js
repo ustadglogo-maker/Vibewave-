@@ -6,6 +6,10 @@ const allowedOrigins = new Set([
   "http://localhost:5173",
 ]);
 
+function isAllowedOrigin(origin) {
+  return Boolean(origin) && (allowedOrigins.has(origin) || /^https:\/\/[a-z0-9-]+\\.vibewave-staging\\.pages\\.dev$/.test(origin));
+}
+
 function json(data, status = 200, origin = null) {
   const headers = {
     "content-type": "application/json; charset=utf-8",
@@ -14,7 +18,7 @@ function json(data, status = 200, origin = null) {
     "referrer-policy": "strict-origin-when-cross-origin",
     "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
   };
-  if (origin && allowedOrigins.has(origin)) {
+  if (isAllowedOrigin(origin)) {
     headers["access-control-allow-origin"] = origin;
     headers["vary"] = "Origin";
     headers["access-control-allow-methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS";
@@ -210,7 +214,7 @@ export default {
   async fetch(request, env) {
     const origin = request.headers.get("Origin");
     if (request.method === "OPTIONS") {
-      if (origin && !allowedOrigins.has(origin)) return new Response(null, { status: 403 });
+      if (origin && !isAllowedOrigin(origin)) return new Response(null, { status: 403 });
       return new Response(null, { status: 204, headers: {
         "access-control-allow-origin": origin || "null",
         "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
