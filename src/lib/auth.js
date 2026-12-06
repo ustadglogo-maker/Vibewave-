@@ -118,11 +118,12 @@ export async function verifyEmailSignup({ email, token }) {
   return data
 }
 
-export async function resendSignupEmail({ email }) {
+export async function resendSignupEmail({ email, redirectTo }) {
   const db = client()
   const { data, error } = await db.auth.resend({
     type: 'signup',
     email: email.trim().toLowerCase(),
+    options: redirectTo ? { emailRedirectTo: redirectTo } : undefined,
   })
   if (error) throw error
   return data
