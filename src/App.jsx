@@ -80,6 +80,8 @@ function ProfilePage(){
   const [notice,setNotice]=useState('')
   const [myVideos,setMyVideos]=useState([])
   const [videoLoading,setVideoLoading]=useState(true)
+  const [savedVideos,setSavedVideos]=useState([])
+  const [profileStats,setProfileStats]=useState({followers:0,following:0,likes:0})
 
   useEffect(()=>{
     let active=true
@@ -94,7 +96,15 @@ function ProfilePage(){
       const row=data||{}
       setProfile(row)
       const {data:videoRows,error:videoError}=await supabase.from('videos').select('id,media_url,media_type,title,caption,moderation_status,moderation_reason,created_at').eq('user_id',sessionUser.id).order('created_at',{ascending:false}).limit(60)
-      if(!videoError&&videoRows){const signedRows=await Promise.all(videoRows.map(async v=>{const {data:signed}=await supabase.storage.from('vibewave-videos').createSignedUrl(v.media_url,1800);return {...v,preview_url:signed?.signedUrl||''}}));if(active)setMyVideos(signedRows)}
+      if(!videoError&&videoRows){const signedRows=await Promise.all(videoRows.map(async v=>{const {data:signed}=await supabase.storage.from('vibewave-videos').createSignedUrl(v.media_url,1800);return {...v,preview_url:signed?.signedUrl||(/^https?:\\/\\//i.test(v.media_url)?v.media_url:'')}}));if(active)setMyVideos(signedRows)}
+      const [followers,following,likes,saved]=await Promise.all([
+       supabase.from('follows').select('id',{count:'exact',head:true}).eq('followed_id',sessionUser.id),
+       supabase.from('follows').select('id',{count:'exact',head:true}).eq('follower_id',sessionUser.id),
+       videoRows?.length?supabase.from('likes').select('id',{count:'exact',head:true}).in('video_id',videoRows.map(v=>v.id)):Promise.resolve({count:0}),
+       supabase.from('saved_videos').select('video_id,videos(id,title,caption,media_url,media_type,moderation_status)').eq('user_id',sessionUser.id).order('created_at',{ascending:false}).limit(60)
+      ]);
+      if(active)setProfileStats({followers:followers.count||0,following:following.count||0,likes:likes.count||0});
+      if(active&&saved.data){const savedRows=await Promise.all(saved.data.map(async row=>{const v=row.videos;if(!v)return null;const {data:signed}=await supabase.storage.from('vibewave-videos').createSignedUrl(v.media_url,1800);return {...v,preview_url:signed?.signedUrl||(/^https?:\\/\\//i.test(v.media_url)?v.media_url:'')}}));setSavedVideos(savedRows.filter(Boolean))}
       if(active)setVideoLoading(false)
       setDraft({
         username:row.username||sessionUser.user_metadata?.username||'',
@@ -160,6 +170,8 @@ function ProfilePage(){
         </div>
         <h2 className="mt-3 text-2xl font-black">{profile?.full_name||'VibeWave creator'}</h2>
         <p className="muted text-sm">@{profile?.username||'username-not-set'}</p>
+        <div className="mt-3 grid grid-cols-4 gap-2 rounded-xl border border-white/10 bg-black/20 p-3 text-center"><div><b className="block text-lg">{myVideos.length}</b><span className="muted text-[10px]">Videos</span></div><div><b className="block text-lg">{profileStats.followers}</b><span className="muted text-[10px]">Followers</span></div><div><b className="block text-lg">{profileStats.following}</b><span className="muted text-[10px]">Following</span></div><div><b className="block text-lg">{profileStats.likes}</b><span className="muted text-[10px]">Likes</span></div></div>
+        <button onClick={()=>{const url=window.location.origin+'/app/profile/'+(profile?.username||'ustad');if(navigator.share)navigator.share({title:(profile?.full_name||'VibeWave creator'),url}).catch(()=>{});else navigator.clipboard?.writeText(url).then(()=>setNotice('Profile link copied.'))}} className="mt-3 rounded-full bg-wave-purple px-4 py-2 text-xs font-semibold">Share Profile</button>
         {profile?.bio&&<p className="mt-2 text-sm">{profile.bio}</p>}
         <p className="muted mt-2 text-xs">{[profile?.city,joined].filter(Boolean).join(' · ')}</p>
         <div className="mt-4 flex flex-wrap gap-2 text-xs">
@@ -185,7 +197,7 @@ function ProfilePage(){
     {notice&&<p className="mt-3 rounded-xl bg-white/5 p-3 text-sm text-purple-200" role="status">{notice}</p>}
     <div className="mt-5 flex flex-wrap gap-2">{['Videos','Pictures','Replays','Saved','About'].map(x=><button key={x} onClick={()=>setTab(x)} className={'rounded-full px-4 py-2 text-sm '+(tab===x?'bg-wave-purple':'bg-white/5')}>{x}</button>)}</div>
     <Card title={tab}>
-      {tab==='Videos' ? (videoLoading?<p className="muted text-sm">Loading your uploads…</p>:myVideos.length?<div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{myVideos.filter(v=>v.media_type==='video').map(v=><article key={v.id} className="overflow-hidden rounded-xl border border-white/10 bg-black/20"><div className="relative aspect-[3/4] bg-black">{v.preview_url&&<video src={v.preview_url} className="h-full w-full object-cover" preload="metadata" playsInline/>}<span className={`absolute left-2 top-2 rounded-full px-2 py-1 text-[10px] ${v.moderation_status==='approved'?'bg-green-700':'bg-yellow-700'}`}>{v.moderation_status==='approved'?'Approved':v.moderation_status==='rejected'?'Rejected':'Pending'}</span></div><div className="p-2"><b className="block truncate text-xs">{v.title||v.caption||'My video'}</b>{v.moderation_status==='rejected'&&v.moderation_reason&&<p className="mt-1 text-[10px] text-red-200">{v.moderation_reason}</p>}</div></article>)}</div>:<div className="py-7 text-center"><div className="mx-auto mb-3 grid h-16 w-16 place-items-center rounded-2xl bg-gradient-to-br from-violet-700 to-purple-950 text-yellow-300"><Video size={30}/></div><b>Your creator journey starts here</b><p className="muted mt-1 text-xs">Share your first video with the VibeWave community.</p><Link to="/app/create" className="btn-primary mt-4 inline-flex">Upload Your First Video</Link></div>) : tab==='Saved'?<p className="muted text-sm">Saved videos will appear here after you save a video from the feed.</p>:tab==='About'?<p className="muted text-sm">Your profile details are shown above. Creator verification and monetization badges are displayed only when confirmed by the platform.</p>:<p className="muted text-sm">{tab} are loading from your VibeWave account.</p>}
+      {tab==='Videos' ? (videoLoading?<p className="muted text-sm">Loading your uploads…</p>:myVideos.length?<div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{myVideos.filter(v=>v.media_type==='video').map(v=><article key={v.id} className="overflow-hidden rounded-xl border border-white/10 bg-black/20"><div className="relative aspect-[3/4] bg-black">{v.preview_url&&<video src={v.preview_url} className="h-full w-full object-cover" preload="metadata" playsInline/>}<span className={`absolute left-2 top-2 rounded-full px-2 py-1 text-[10px] ${v.moderation_status==='approved'?'bg-green-700':'bg-yellow-700'}`}>{v.moderation_status==='approved'?'Approved':v.moderation_status==='rejected'?'Rejected':'Pending'}</span></div><div className="p-2"><b className="block truncate text-xs">{v.title||v.caption||'My video'}</b>{v.moderation_status==='rejected'&&v.moderation_reason&&<p className="mt-1 text-[10px] text-red-200">{v.moderation_reason}</p>}</div></article>)}</div>:<div className="py-7 text-center"><div className="mx-auto mb-3 grid h-16 w-16 place-items-center rounded-2xl bg-gradient-to-br from-violet-700 to-purple-950 text-yellow-300"><Video size={30}/></div><b>Your creator journey starts here</b><p className="muted mt-1 text-xs">Share your first video with the VibeWave community.</p><Link to="/app/create" className="btn-primary mt-4 inline-flex">Upload Your First Video</Link></div>) : tab==='Saved'?(savedVideos.length?<div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{savedVideos.map(v=><article key={v.id} className="overflow-hidden rounded-xl border border-white/10"><div className="aspect-[3/4] bg-black">{v.preview_url&&<video src={v.preview_url} className="h-full w-full object-cover" controls playsInline preload="metadata"/>}</div><p className="truncate p-2 text-xs">{v.title||v.caption||'Saved video'}</p></article>)}</div>:<div className="py-7 text-center"><b>No saved videos yet</b><p className="muted mt-1 text-xs">Save videos from Home to find them here.</p><Link to="/app" className="btn-primary mt-3 inline-flex">Explore Home</Link></div>):tab==='About'?<p className="muted text-sm">Your profile details are shown above. Creator verification and monetization badges are displayed only when confirmed by the platform.</p>:<p className="muted text-sm">{tab} are loading from your VibeWave account.</p>}
     </Card>
     <div className="mt-4 grid gap-3 sm:grid-cols-2">
       <Link className="btn-primary text-center" to="/app/wallet">My Wallet</Link>
