@@ -224,6 +224,7 @@ function AuthPage(){
   const email=data.email.trim().toLowerCase()
   const field=(name,key,type='text',required=true)=><label className="block text-sm" key={key}>{name}<input required={required} className="field mt-1" type={type} value={data[key]||''} onChange={e=>update(key,e.target.value)} placeholder={name} autoComplete={key==='email'?'email':key==='username'?'username':undefined}/></label>
   const switchTab=t=>{setTab(t);setStep('form');setMsg('');setBusy(false)}
+  const startAdminMfa=async()=>{const {data:factors,error}=await supabase.auth.mfa.listFactors();if(error)throw error;const verified=factors?.totp?.find(f=>f.status==='verified');if(verified){setMfaFactorId(verified.id);setStep('mfa');setMsg('Administrator account detected. Enter your authenticator code to continue.')}else{const enrolled=await enrollAdminTotp();setMfaFactorId(enrolled.factorId);setMfaQr(enrolled.qrCode);setStep('mfa-enroll');setMsg('Set up administrator two-factor authentication. Scan the QR code, then enter the 6-digit code.')}}
   const handleSubmit=async e=>{
     e.preventDefault()
     setMsg('')
@@ -250,12 +251,9 @@ function AuthPage(){
       setBusy(true)
       try{
         const result=await signInWithEmail({email,password})
-        if(result.user?.app_metadata?.role==='admin'){
-          const {data:factors,error:factorError}=await supabase.auth.mfa.listFactors();if(factorError)throw factorError;
-          const verified=factors?.totp?.find(f=>f.status==='verified');
-          if(verified){setMfaFactorId(verified.id);setStep('mfa');setMsg('Administrator account detected. Enter your authenticator code to continue.')}
-          else{const enrolled=await enrollAdminTotp();setMfaFactorId(enrolled.factorId);setMfaQr(enrolled.qrCode);setStep('mfa-enroll');setMsg('Set up administrator two-factor authentication. Scan the QR code, then enter the 6-digit code.')}
-        }else if(result.user?.user_metadata?.phone&&!result.user?.phone_confirmed_at){setData(v=>({...v,phone:result.user.user_metadata.phone}));setStep('phone');setMsg('Verify your mobile number to finish signing in.')}else{setMsg('You are signed in successfully.');window.location.assign('/app')}
+        if(result.user?.user_metadata?.phone&&!result.user?.phone_confirmed_at){setData(v=>({...v,phone:result.user.user_metadata.phone}));setStep('phone');setMsg('Verify your mobile number to finish signing in.')}
+        else if(result.user?.app_metadata?.role==='admin'){await startAdminMfa()}
+        else{setMsg('You are signed in successfully.');window.location.assign('/app')}
       }catch(err){setMsg(err.message||'Login failed. Check your email and password.')}
       finally{setBusy(false)}
       return
@@ -277,7 +275,7 @@ function AuthPage(){
     finally{setBusy(false)}
   }
   const sendPhoneCode=async()=>{setBusy(true);setMsg('');try{await sendPhoneOtp({phone:data.phone});setMsg('SMS verification code requested. Check your phone. If no message arrives, confirm the SMS provider is enabled in Supabase.')}catch(err){setMsg(err.message||'Could not send SMS code. Check the SMS provider configuration.')}finally{setBusy(false)}}
-  const confirmPhoneCode=async()=>{setBusy(true);setMsg('');try{await verifyPhoneOtp({token:data.otp});window.location.assign('/app')}catch(err){setMsg(err.message||'Phone verification failed. Check the code and try again.')}finally{setBusy(false)}}
+  const confirmPhoneCode=async()=>{setBusy(true);setMsg('');try{await verifyPhoneOtp({token:data.otp});const {data:{user}}=await supabase.auth.getUser();if(user?.app_metadata?.role==='admin'){await startAdminMfa()}else{window.location.assign('/app')}}catch(err){setMsg(err.message||'Phone verification failed. Check the code and try again.')}finally{setBusy(false)}}
   const resend=async()=>{
     setBusy(true);setMsg('')
     try{await resendSignupEmail({email});setMsg('A new verification code has been sent if the address is eligible.')}
