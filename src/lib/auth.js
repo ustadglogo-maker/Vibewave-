@@ -104,3 +104,35 @@ export async function signOut() {
   const { error } = await db.auth.signOut()
   if (error) throw error
 }
+
+
+export async function verifyEmailSignup({ email, token }) {
+  const db = client()
+  const { data, error } = await db.auth.verifyOtp({
+    email: email.trim().toLowerCase(),
+    token: String(token).replace(/\\s/g, ''),
+    type: 'signup',
+  })
+  if (error) throw error
+  return data
+}
+
+export async function resendSignupEmail({ email }) {
+  const db = client()
+  const { data, error } = await db.auth.resend({
+    type: 'signup',
+    email: email.trim().toLowerCase(),
+  })
+  if (error) throw error
+  return data
+}
+
+export async function requestPasswordReset({ email, redirectTo }) {
+  const db = client()
+  const { data, error } = await db.auth.resetPasswordForEmail(
+    email.trim().toLowerCase(),
+    redirectTo ? { redirectTo } : undefined,
+  )
+  if (error) throw error
+  return data
+}
