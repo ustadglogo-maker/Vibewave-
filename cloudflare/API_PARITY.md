@@ -101,3 +101,15 @@ Implemented in the Worker branch: health check, public platform settings, public
 The draft D1 feature schema is not yet a faithful translation of all Supabase migrations. Do not apply it to production. Complete source-to-target schema mapping and test the migration chain against a disposable database before any production schema change.
 
 Production Render/Supabase remains the active application. No data migration, Worker redeployment, or frontend cutover is authorized by this contract.
+
+
+## Incremental implementation — public video comments
+
+- Added `GET /api/videos/:videoId/comments` to the Cloudflare Worker.
+- The route first verifies that the video is approved and not shadow-hidden.
+- It returns only comments with `moderation_status = 'approved'` from active accounts, with bounded pagination.
+- Feed comment counts now count approved comments only.
+- Added the `cloudflareApi.getVideoComments({ videoId, limit, cursor })` frontend adapter.
+- Added Worker tests for approved-only visibility, invalid IDs, and unavailable videos.
+
+This route depends on the staged D1 moderation metadata migration (`0003_feed_moderation_metadata.sql`). It is not deployed to production and must not be enabled against the current live D1 schema until that migration has been validated and applied in staging.
