@@ -22,6 +22,23 @@ await check("/api/profiles/does-not-exist-vw-smoke/videos", 404, (body) => body.
 await check("/api/videos/bad!/comments", 400, (body) => body.error === "Invalid video id");
 await check("/media/vw-staging-smoke-missing-object", 404, (body) => body.error === "Media not found");
 
+const stagingOrigin = process.env.VIBEWAVE_STAGING_ORIGIN || "https://cloudflare-migration.vibewave-staging.pages.dev";
+const preflight = await fetch(new URL("/api/feed", base), {
+  method: "OPTIONS",
+  headers: { Origin: stagingOrigin, "Access-Control-Request-Method": "GET" },
+});
+if (preflight.status !== 204 || preflight.headers.get("access-control-allow-origin") !== stagingOrigin) {
+  throw new Error(`Staging CORS preflight failed: HTTP ${preflight.status}; allow-origin=${preflight.headers.get("access-control-allow-origin")}`);
+}
+console.log("PASS staging Pages origin CORS preflight");
+
+const rejectedOrigin = "https://vibewave-staging.pages.dev.attacker.example";
+const rejected = await fetch(new URL("/api/feed", base), {
+  method: "OPTIONS",
+  headers: { Origin: rejectedOrigin, "Access-Control-Request-Method": "GET" },
+});
+if (rejected.status !== 403) throw new Error(`Untrusted CORS origin was not rejected: HTTP ${rejected.status}`);
+console.log("PASS untrusted CORS origin rejected");
 
 console.log("VibeWave Cloudflare staging smoke tests passed.");
 
