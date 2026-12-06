@@ -137,3 +137,11 @@ export async function requestPasswordReset({ email, redirectTo }) {
   if (error) throw error
   return data
 }
+
+
+export async function updateAccountPassword({ password }) {
+  const db = client()
+  const { data, error } = await db.auth.updateUser({ password })
+  if (error) throw error
+  return data
+}
