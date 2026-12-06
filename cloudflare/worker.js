@@ -142,7 +142,7 @@ export default {
         return json({ stations: result.results || [] }, 200, origin);
       }
       if (url.pathname === "/api/feed" && request.method === "GET") { const feed = await publicFeed(env, url); return json(feed, feed.status || 200, origin); }
-      const commentsMatch = url.pathname.match(/^\\/api\\/videos\\/([^/]+)\\/comments$/);
+      const commentsMatch = url.pathname.match(/^\/api\/videos\/([^/]+)\/comments$/);
       if (commentsMatch && request.method === "GET") {
         const result = await publicVideoComments(env, commentsMatch[1], url);
         return json(result, result.status || 200, origin);
