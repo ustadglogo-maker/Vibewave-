@@ -122,7 +122,7 @@ function AuthPage(){
     finally{setBusy(false)}
   }
   const sendPhoneCode=async()=>{setBusy(true);setMsg('');try{await sendPhoneOtp({phone:data.phone});setMsg('SMS verification code requested. Check your phone. If no message arrives, confirm the SMS provider is enabled in Supabase.')}catch(err){setMsg(err.message||'Could not send SMS code. Check the SMS provider configuration.')}finally{setBusy(false)}}
-  const confirmPhoneCode=async()=>{setBusy(true);setMsg('');try{await verifyPhoneOtp({phone:data.phone,token:data.otp});window.location.assign('/app')}catch(err){setMsg(err.message||'Phone verification failed. Check the code and try again.')}finally{setBusy(false)}}
+  const confirmPhoneCode=async()=>{setBusy(true);setMsg('');try{await verifyPhoneOtp({token:data.otp});window.location.assign('/app')}catch(err){setMsg(err.message||'Phone verification failed. Check the code and try again.')}finally{setBusy(false)}}
   const resend=async()=>{
     setBusy(true);setMsg('')
     try{await resendSignupEmail({email});setMsg('A new verification code has been sent if the address is eligible.')}
