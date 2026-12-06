@@ -77,3 +77,8 @@ Cloudflare documents a 10 ms CPU limit per HTTP request on Workers Free. A passw
 3. An approved external identity provider or passwordless migration that preserves the required account recovery and administrator security guarantees.
 
 No weak fast hash or low-iteration password scheme will be introduced. Public registration also remains disabled until the Resend sender domain is verified and end-to-end delivery is tested.
+
+
+## First-party session cookie requirement
+
+The current staging frontend target (`vibewave-staging.pages.dev`) and API Worker (`vibewave-api-staging.chatza.workers.dev`) are on different registrable domains. A Secure, HttpOnly session cookie would therefore be cross-site and may be blocked by browser third-party-cookie protections, even with `SameSite=None`. Production session cutover should wait until the frontend and API can use subdomains of the same user-owned registrable domain, or until a separately reviewed token transport is approved. The user has not purchased a domain yet, so this is intentionally deferred.
