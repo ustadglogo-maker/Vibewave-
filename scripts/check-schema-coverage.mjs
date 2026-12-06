@@ -18,7 +18,7 @@ function readTables(files) {
     const sql = fs.readFileSync(path.join(root, file), "utf8");
     const matches = sql.matchAll(/CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:public\.)?["'`]?([a-z_][a-z0-9_]*)/gi);
     for (const match of matches) tables.add(match[1].toLowerCase());
-    const dropped = sql.matchAll(/DROP\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?([a-z_][a-z0-9_]*)/gi);
+    const dropped = sql.matchAll(/DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([a-z_][a-z0-9_]*)/gi);
     for (const match of dropped) tables.delete(match[1].toLowerCase());
   }
   return tables;
