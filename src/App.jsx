@@ -90,9 +90,9 @@ function AuthPage(){
       if(!/^\\+[1-9]\\d{7,14}$/.test(data.phone.replace(/[\\s()-]/g,''))){setMsg('Enter your phone number with country code, for example +2348012345678.');return}
       setBusy(true)
       try{
-        await signUpWithEmail({email,password,profile:{username:data.username,fullName:data.fullName,phone:data.phone,country,city,dataOfBirth:data.dateOfBirth,dateOfBirth:data.dateOfBirth,gender},emailRedirectTo:window.location.origin+'/auth'})
+        await signUpWithEmail({email,password,profile:{username:data.username,fullName:data.fullName,phone:data.phone,country,city,dateOfBirth:data.dateOfBirth,gender},emailRedirectTo:window.location.origin+'/auth'})
         setStep('verify')
-        setMsg('Account registration started. Check your email for the 6-digit verification code. Phone number is saved but SMS verification is not configured yet.')
+        setMsg('Account registration started. Check your email for a confirmation link or 6-digit code. Use the link or enter the code below. Phone number is saved but SMS verification is not configured yet.')
       }catch(err){setMsg(err.message||'Could not create your account. Please try again.')}
       finally{setBusy(false)}
       return
