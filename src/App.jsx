@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState, useRef } from 
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { signUpWithEmail, signInWithEmail, verifyEmailSignup, resendSignupEmail, requestPasswordReset, updateAccountPassword, signOut, sendPhoneOtp, verifyPhoneOtp, verifyAdminAccess, enrollAdminTotp, verifyTotp } from './lib/auth'
 import { supabase } from './lib/supabase'
-import { Activity, AudioLines, Bell, CheckCircle2, ChevronRight, CircleUserRound, Clapperboard, Coins, Compass, CreditCard, Crown, Download, Globe2, Headphones, Heart, Home, ImagePlus, Lock, Menu, MessageCircle, Mic, Music2, Pause, Play, Plus, Radio, Scissors, Search, Settings, ShieldCheck, SkipForward, Sparkles, Sticker, Trash2, TrendingUp, Upload, Video, Volume2, Wallet, WandSparkles, X, Zap } from 'lucide-react'
+import { Activity, AudioLines, Bell, CheckCircle2, ChevronRight, CircleUserRound, Clapperboard, Coins, Compass, CreditCard, Crown, Download, Flag, Globe2, Headphones, Heart, Home, ImagePlus, Lock, Menu, MessageCircle, Mic, Music2, Pause, Play, Plus, Radio, Scissors, Search, Settings, ShieldCheck, SkipForward, Sparkles, Sticker, Trash2, TrendingUp, Upload, Video, Volume2, Wallet, WandSparkles, X, Zap } from 'lucide-react'
 
 const PlayerContext = createContext(null)
 const purple = '#6D28D9'
