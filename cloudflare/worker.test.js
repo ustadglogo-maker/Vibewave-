@@ -40,6 +40,19 @@ test("public feed SQL only uses the currently deployed comments columns", async 
   assert.match(sql, /FROM comments c WHERE c\.video_id = v\.id AND c\.moderation_status = 'approved'/);
 });
 
+
+test("public feed handles invalid pagination limits safely", async () => {
+  const { env } = makeEnv();
+  const response = await worker.fetch(new Request("https://api.test/api/feed?limit=not-a-number"), env);
+  assert.equal(response.status, 200);
+});
+
+test("public comments handle invalid pagination limits safely", async () => {
+  const { env } = makeEnv();
+  const response = await worker.fetch(new Request("https://api.test/api/videos/video-1/comments?limit=not-a-number"), env);
+  assert.equal(response.status, 200);
+});
+
 test("feed maps media keys to API URLs", async () => {
   const { env } = makeEnv({ rows: [{
     id: "video-1", caption: "Hello", media_type: "video", media_key: "clips/a.mp4",
