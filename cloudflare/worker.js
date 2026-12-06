@@ -1,6 +1,8 @@
 const allowedOrigins = new Set([
   "https://vibewave-06x2.onrender.com",
   "https://vibewave.app",
+  "https://vibewave-staging.pages.dev",
+  "https://cloudflare-migration.vibewave-staging.pages.dev",
   "http://localhost:5173",
 ]);
 
