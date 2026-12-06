@@ -1,3 +1,5 @@
+const PUBLIC_SETTING_KEYS = new Set(["support_email", "website", "brand", "about_text", "privacy_policy", "terms_of_service", "community_guidelines"]);
+
 const allowedOrigins = new Set([
   "https://vibewave-06x2.onrender.com",
   "https://vibewave.app",
@@ -230,9 +232,10 @@ export default {
         return json({ ok: true, service: "vibewave-api", database: "connected", media_storage: "connected", environment: env.APP_ENV || "production" }, 200, origin);
       }
       if (url.pathname === "/api/public/settings" && request.method === "GET") {
-        const result = await env.DB.prepare("SELECT setting_key, setting_value FROM platform_settings").all();
+        const result = await env.DB.prepare("SELECT setting_key, setting_value FROM platform_settings WHERE setting_key IN (?, ?, ?, ?, ?, ?, ?)").bind(...PUBLIC_SETTING_KEYS).all();
         const settings = {};
         for (const row of result.results || []) {
+          if (!PUBLIC_SETTING_KEYS.has(row.setting_key)) continue;
           try { settings[row.setting_key] = JSON.parse(row.setting_value); } catch { settings[row.setting_key] = row.setting_value; }
         }
         return json({ settings }, 200, origin);
