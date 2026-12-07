@@ -106,6 +106,66 @@ test("LiveKit token is signed for the authenticated user and requested room", as
   assert.equal(body.token.includes("test-secret-value"), false);
 });
 
+test("LiveKit accepts a valid signed Supabase user token and checks account status", async () => {
+  const { env } = makeEnv();
+  env.LIVEKIT_API_KEY = "test-key";
+  env.LIVEKIT_API_SECRET = "test-secret-value";
+  env.LIVEKIT_URL = "wss://livekit.example.test";
+  env.SUPABASE_URL = "https://project.example.test";
+  env.SUPABASE_ANON_KEY = "public-anon-key";
+  const keyPair = await crypto.subtle.generateKey(
+    { name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"],
+  );
+  const jwk = { ...(await crypto.subtle.exportKey("jwk", keyPair.publicKey)), kid: "test-kid", use: "sig" };
+  const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const header = encode({ alg: "ES256", typ: "JWT", kid: "test-kid" });
+  const claims = encode({
+    iss: env.SUPABASE_URL + "/auth/v1",
+    aud: "authenticated",
+    role: "authenticated",
+    sub: "user-123",
+    exp: Math.floor(Date.now() / 1000) + 300,
+    aal: "aal1",
+  });
+  const unsigned = header + "." + claims;
+  const signature = await crypto.subtle.sign(
+    { name: "ECDSA", hash: "SHA-256" }, keyPair.privateKey, new TextEncoder().encode(unsigned),
+  );
+  const token = unsigned + "." + Buffer.from(signature).toString("base64url");
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const url = String(input);
+    if (url.includes("/.well-known/jwks.json")) {
+      return new Response(JSON.stringify({ keys: [jwk] }), { status: 200 });
+    }
+    if (url.includes("/rest/v1/users")) {
+      return new Response(JSON.stringify([{
+        id: "user-123", username: "creator", full_name: "Creator", account_status: "active",
+      }]), { status: 200 });
+    }
+    return new Response("unexpected URL", { status: 404 });
+  };
+  try {
+    const response = await worker.fetch(new Request("https://api.test/api/livekit/token", {
+      method: "POST",
+      headers: {
+        Origin: "https://cloudflare-migration.vibewave-staging.pages.dev",
+        Authorization: "Bearer " + token,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ room: "signed-user-room" }),
+    }), env);
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    const payloadPart = body.token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const liveKitClaims = JSON.parse(atob(payloadPart));
+    assert.equal(liveKitClaims.sub, "user-123");
+    assert.equal(liveKitClaims.video.room, "signed-user-room");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("LiveKit token endpoint reports missing credentials without leaking details", async () => {
   const { env } = makeEnv();
   const response = await worker.fetch(new Request("https://api.test/api/livekit/token", {
