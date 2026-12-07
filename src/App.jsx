@@ -101,7 +101,122 @@ function RadioPage(){
  const visible=stations.filter(s=>filter==='All'||String(s.genre||s.tier||'Other').toLowerCase()===filter.toLowerCase());
  return <><PageHeading title={titles['/app/radio']} sub="Choose your VibeWave station and listen."/><div className="mb-4 flex gap-2">{['All',...Array.from(new Set(stations.map(s=>s.genre||s.tier||'Other')))].map(x=><button key={x} onClick={()=>setFilter(x)} className={`rounded-full px-4 py-2 text-sm ${filter===x?'bg-wave-purple':'bg-white/5'}`}>{x}</button>)}</div>{loading?<p className="panel p-5 text-center muted">Loading stations…</p>:error?<p className="panel p-4 text-sm text-red-200">{error}</p>:<div className="grid gap-3 md:grid-cols-2">{visible.map(station=><article key={station.id} className="panel flex items-center justify-between gap-3 p-4"><div className="flex min-w-0 items-center gap-3"><div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-violet-700 to-purple-950 text-yellow-300"><Radio/></div><div className="min-w-0"><b className="block truncate">{station.name}</b><p className="muted text-xs">{station.genre||station.tier||'Radio'} · {station.listener_count||0} listeners</p></div></div><button onClick={()=>setNowPlaying(nowPlaying?.id===station.id?null:{id:station.id,title:station.name,type:'Radio',stream_url:station.stream_url,paused:false})} className="rounded-full bg-wave-purple p-3" aria-label={'Play '+station.name}>{nowPlaying?.id===station.id&&!nowPlaying.paused?<Pause size={18}/>:<Play size={18}/>}</button></article>)}</div>}{!loading&&visible.length===0&&!error&&<p className="panel p-5 text-center muted">No stations in this category.</p>}</>}
 
-function LivePage(){return <><PageHeading title={titles['/app/live']} sub="Connect with creators in real time."/><Card title="VibeWave Live"><div className="rounded-2xl border border-purple-400/20 bg-gradient-to-br from-purple-950/80 to-[#171020] p-5"><div className="flex items-center gap-3"><span className="h-3 w-3 animate-pulse rounded-full bg-red-500"/><b>USTADg Live Demo</b><span className="ml-auto rounded-full bg-red-500/20 px-3 py-1 text-xs text-red-200">LIVE</span></div><p className="mt-3 text-sm text-zinc-300">128 viewers · Demo room</p><p className="mt-2 text-xs text-zinc-400">Live streaming is being prepared. Connect your LiveKit server credentials to enable camera, live chat, gifts and real viewers.</p><p className="mt-4 rounded-xl bg-white/5 p-3 text-sm text-yellow-200">Live will start soon, please check your connection.</p></div></Card></>}
+function LivePage(){
+  const [roomName,setRoomName]=useState('vibewave-live')
+  const [liveKitConfigured,setLiveKitConfigured]=useState(false)
+  const [checking,setChecking]=useState(true)
+  const [joining,setJoining]=useState(false)
+  const [connected,setConnected]=useState(false)
+  const [participants,setParticipants]=useState(0)
+  const [micEnabled,setMicEnabled]=useState(true)
+  const [cameraEnabled,setCameraEnabled]=useState(true)
+  const [notice,setNotice]=useState('')
+  const videoGridRef=useRef(null)
+  const roomRef=useRef(null)
+
+  useEffect(()=>{
+    let active=true
+    cloudflareApi.getIntegrationStatus()
+      .then(result=>{if(active)setLiveKitConfigured(Boolean(result.integrations?.livekit?.configured))})
+      .catch(error=>{if(active)setNotice(error.message||'Could not check LiveKit configuration.')})
+      .finally(()=>{if(active)setChecking(false)})
+    return ()=>{active=false;roomRef.current?.disconnect()}
+  },[])
+
+  const leaveRoom=async()=>{
+    const current=roomRef.current
+    roomRef.current=null
+    if(current)await current.disconnect()
+    if(videoGridRef.current)videoGridRef.current.replaceChildren()
+    setConnected(false)
+    setParticipants(0)
+    setNotice('You have left the live room.')
+  }
+
+  const joinRoom=async()=>{
+    if(joining||connected)return
+    const safeRoom=roomName.trim()
+    if(!/^[a-zA-Z0-9_-]{3,64}$/.test(safeRoom)){setNotice('Use 3–64 letters, numbers, underscores or hyphens for the room name.');return}
+    setJoining(true);setNotice('')
+    let candidate=null
+    try{
+      const credentials=await cloudflareApi.createLiveKitToken({room:safeRoom})
+      const {Room,RoomEvent,Track}=await import('livekit-client')
+      candidate=new Room({adaptiveStream:true,dynacast:true})
+      candidate.on(RoomEvent.TrackSubscribed,(track,publication,participant)=>{
+        if(track.kind!==Track.Kind.Video||!videoGridRef.current)return
+        const element=track.attach()
+        element.autoplay=true
+        element.playsInline=true
+        element.className='h-full w-full rounded-xl object-cover'
+        element.dataset.participant=participant.identity
+        videoGridRef.current.appendChild(element)
+      })
+      candidate.on(RoomEvent.TrackUnsubscribed,track=>track.detach().forEach(element=>element.remove()))
+      candidate.on(RoomEvent.ParticipantConnected,()=>setParticipants(candidate.remoteParticipants.size+1))
+      candidate.on(RoomEvent.ParticipantDisconnected,()=>setParticipants(candidate.remoteParticipants.size+1))
+      candidate.on(RoomEvent.Disconnected,()=>{roomRef.current=null;setConnected(false);setParticipants(0)})
+      await candidate.connect(credentials.server_url,credentials.token)
+      await candidate.localParticipant.setMicrophoneEnabled(true)
+      await candidate.localParticipant.setCameraEnabled(true)
+      const cameraTrack=candidate.localParticipant.getTrackPublication(Track.Source.Camera)?.track
+      if(cameraTrack&&videoGridRef.current){
+        const element=cameraTrack.attach()
+        element.autoplay=true;element.playsInline=true;element.muted=true
+        element.className='h-full w-full rounded-xl object-cover'
+        element.dataset.participant='you'
+        videoGridRef.current.appendChild(element)
+      }
+      roomRef.current=candidate
+      setConnected(true)
+      setParticipants(candidate.remoteParticipants.size+1)
+      setMicEnabled(true);setCameraEnabled(true)
+      setNotice('Connected to the live room. Allow camera and microphone access when your browser asks.')
+    }catch(error){
+      if(candidate)await candidate.disconnect().catch(()=>{})
+      setNotice(error.message||'Could not join the live room.')
+    }finally{setJoining(false)}
+  }
+
+  const toggleMicrophone=async()=>{
+    if(!roomRef.current)return
+    try{await roomRef.current.localParticipant.setMicrophoneEnabled(!micEnabled);setMicEnabled(value=>!value)}
+    catch(error){setNotice(error.message||'Could not change microphone state.')}
+  }
+  const toggleCamera=async()=>{
+    if(!roomRef.current)return
+    try{await roomRef.current.localParticipant.setCameraEnabled(!cameraEnabled);setCameraEnabled(value=>!value)}
+    catch(error){setNotice(error.message||'Could not change camera state.')}
+  }
+
+  return <>
+    <PageHeading title={titles['/app/live']} sub="Start or join a real-time VibeWave room."/>
+    <Card title="VibeWave LiveKit rooms">
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><p className="font-semibold">Live video and audio</p><p className="mt-1 text-xs text-zinc-400">LiveKit powers real-time rooms. Your VibeWave account is used to authorize room access.</p></div>
+          <span className={`rounded-full px-3 py-1 text-xs font-semibold ${connected?'bg-green-500/15 text-green-300':'bg-white/10 text-zinc-300'}`}>{connected?'CONNECTED':checking?'CHECKING':liveKitConfigured?'READY TO CONNECT':'NOT CONFIGURED'}</span>
+        </div>
+        <label className="block text-sm text-zinc-300">Room name
+          <input value={roomName} onChange={event=>setRoomName(event.target.value)} disabled={connected||joining} maxLength={64} className="mt-2 w-full rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-white outline-none focus:border-purple-400" placeholder="vibewave-live"/>
+        </label>
+        {!liveKitConfigured&&<div className="rounded-xl border border-yellow-500/20 bg-yellow-500/5 p-3 text-sm text-yellow-100">LiveKit credentials are not configured for this environment yet. Add the required Cloudflare secrets and LIVEKIT_URL before joining.</div>}
+        <div ref={videoGridRef} className="grid min-h-64 grid-cols-1 gap-3 overflow-hidden rounded-2xl border border-white/10 bg-black/50 p-2 sm:grid-cols-2"/>
+        {connected&&<div className="text-xs text-zinc-400">{participants} participant{participants===1?'':'s'} in this room</div>}
+        <div className="flex flex-wrap gap-2">
+          {!connected?<button onClick={joinRoom} disabled={checking||!liveKitConfigured||joining} className="rounded-xl bg-purple-600 px-5 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">{joining?'Connecting…':'Join live room'}</button>:<>
+            <button onClick={toggleMicrophone} className="rounded-xl border border-white/15 px-4 py-3 text-sm text-white">{micEnabled?'Mute microphone':'Unmute microphone'}</button>
+            <button onClick={toggleCamera} className="rounded-xl border border-white/15 px-4 py-3 text-sm text-white">{cameraEnabled?'Turn camera off':'Turn camera on'}</button>
+            <button onClick={leaveRoom} className="rounded-xl bg-red-600 px-4 py-3 text-sm font-bold text-white">Leave room</button>
+          </>}
+        </div>
+        {notice&&<p role="status" className="rounded-xl bg-white/5 p-3 text-sm text-zinc-300">{notice}</p>}
+        <p className="text-xs text-zinc-500">Room access is issued by the VibeWave API and expires after 10 minutes. Chat, gifts, recording and host moderation are not enabled in this first LiveKit connection.</p>
+      </div>
+    </Card>
+  </>
+}
+
 function ProfilePage(){
   const [tab,setTab]=useState('Videos')
   const [user,setUser]=useState(null)
