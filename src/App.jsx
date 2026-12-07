@@ -519,6 +519,44 @@ function CompanyControlPanel(){
 
 function SubscriptionAdminPanel(){return <Card title="Subscription configuration"><div className="grid gap-3 sm:grid-cols-2">{['Free','Premium Monthly','Premium Yearly','VIP Lifetime','Family Plan'].map(x=><label key={x} className="rounded-xl bg-white/5 p-3 text-sm">{x}<input className="field mt-2" placeholder="Price"/></label>)}</div><p className="muted mt-3 text-xs">Only Flutterwave and Google Play Billing are permitted payment providers.</p></Card>}
 
+function IntegrationStatusPanel(){
+  const [integrations,setIntegrations]=useState(null)
+  const [loading,setLoading]=useState(true)
+  const [error,setError]=useState('')
+  const load=async()=>{
+    setLoading(true);setError('')
+    try{const result=await cloudflareApi.getIntegrationStatus();setIntegrations(result.integrations||{})}
+    catch(err){setError(err.message||'Could not read integration status.')}
+    finally{setLoading(false)}
+  }
+  useEffect(()=>{load()},[])
+  const providers=[
+    {key:'livekit',name:'LiveKit video and audio',bindings:['LIVEKIT_API_KEY','LIVEKIT_API_SECRET','LIVEKIT_URL'],purpose:'Live rooms, camera, microphone and participant media'},
+    {key:'email',name:'Resend email',bindings:['RESEND_API_KEY','RESEND_FROM_EMAIL'],purpose:'Verification and transactional email; sender domain must be verified'},
+    {key:'ai',name:'OpenAI',bindings:['OPENAI_API_KEY'],purpose:'AI-powered features and moderation workflows'},
+    {key:'payments',name:'Payment provider',bindings:['PAYSTACK_SECRET_KEY or STRIPE_SECRET_KEY'],purpose:'Checkout and verified payment processing; provider-specific flows still need implementation'},
+  ]
+  return <div className="space-y-4">
+    <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm font-semibold">Provider configuration</p><p className="mt-1 text-xs text-zinc-400">Only readiness is shown here. Secret values are never displayed or stored in the browser.</p></div><button onClick={load} disabled={loading} className="rounded-full bg-white/10 px-3 py-2 text-xs disabled:opacity-50">{loading?'Checking…':'Refresh status'}</button></div>
+    {error&&<p className="rounded-xl border border-red-400/30 p-3 text-sm text-red-200">{error}</p>}
+    <div className="grid gap-3 lg:grid-cols-2">
+      {providers.map(provider=>{
+        const ready=integrations?.[provider.key]?.configured===true
+        return <div key={provider.key} className="rounded-2xl border border-white/10 bg-white/[.04] p-4">
+          <div className="flex items-center justify-between gap-2"><b className="text-sm">{provider.name}</b><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${ready?'bg-green-500/15 text-green-300':'bg-amber-500/15 text-amber-200'}`}>{loading?'CHECKING':ready?'CONFIGURED':'MISSING KEYS'}</span></div>
+          <p className="mt-2 text-xs text-zinc-400">{provider.purpose}</p>
+          <p className="mt-3 text-[10px] uppercase tracking-wide text-zinc-500">Required bindings</p>
+          <div className="mt-1 flex flex-wrap gap-1.5">{provider.bindings.map(name=><code key={name} className="rounded bg-black/30 px-2 py-1 text-[10px] text-violet-200">{name}</code>)}</div>
+        </div>
+      })}
+    </div>
+    <div className="rounded-xl border border-violet-400/20 bg-violet-400/5 p-4 text-sm text-zinc-300">
+      Add secrets in Cloudflare Dashboard → Workers & Pages → <b>vibewave-api-staging</b> → Settings → Variables and Secrets. Do not enter secret values in this panel.
+      <p className="mt-2"><a className="text-violet-300 underline" href="https://github.com/ustadglogo-maker/Vibewave-/blob/cloudflare-migration/cloudflare/SECRETS_SETUP.md" target="_blank" rel="noreferrer">Open the staging secret setup guide</a></p>
+    </div>
+  </div>
+}
+
 function AdminPage(){
  const [section,setSection]=useState('Dashboard'),[access,setAccess]=useState('checking'),[message,setMessage]=useState(''),[adminEmail,setAdminEmail]=useState(''),[mobileNav,setMobileNav]=useState(false),[filter,setFilter]=useState('');
  const groups=[
@@ -528,7 +566,7 @@ function AdminPage(){
   {name:'Content & experiences',items:['Radio Management','Music Library','Templates','Live']},
   {name:'Platform operations',items:['AI Control Center','Approval Settings','Workers','Integrations Hub','Security Center','Feature Control','App Updates','Maintenance Mode','Backup','App Health','Company Settings']}
  ];
- const implemented=new Set(['Dashboard','User Management','Video Management','Comment Moderation','Radio Management','Safety Center','Feature Control','Company Settings']);
+ const implemented=new Set(['Dashboard','User Management','Video Management','Comment Moderation','Radio Management','Safety Center','Feature Control','Company Settings','Integrations Hub']);
  useEffect(()=>{let alive=true;verifyAdminAccess().then(async()=>{if(!alive)return;setAccess('allowed');const {data}=await supabase.auth.getUser();if(alive)setAdminEmail(data?.user?.email||'Authorized administrator')}).catch(e=>{if(alive){setAccess('denied');setMessage(e.message||'Administrator access denied.')}});return()=>{alive=false}},[]);
  const logout=async()=>{try{await signOut();window.location.replace('/auth')}catch(e){setMessage(e.message||'Could not sign out safely.')}};
  const allItems=groups.flatMap(g=>g.items);
@@ -542,6 +580,7 @@ function AdminPage(){
   if(section==='Safety Center')return <SafetyReportsPanel/>;
   if(section==='Feature Control')return <RemoteFeaturePanel/>;
   if(section==='Company Settings')return <CompanyControlPanel/>;
+  if(section==='Integrations Hub')return <IntegrationStatusPanel/>;
   return <div className="rounded-2xl border border-amber-300/20 bg-amber-300/[.04] p-6 sm:p-8"><div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-300/10 text-amber-200"><ShieldCheck size={24}/></div><h3 className="mt-4 text-xl font-bold">{section}</h3><p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-300">This control area is listed in the VibeWave administrator workspace, but its complete server-side workflow has not yet been implemented and verified. It is intentionally unavailable rather than showing sample records or controls that do not work.</p><div className="mt-5 inline-flex items-center gap-2 rounded-full border border-amber-300/20 px-3 py-2 text-xs text-amber-100"><span className="h-2 w-2 rounded-full bg-amber-300"/> Backend workflow required</div></div>
  };
  if(access==='checking')return <div className="min-h-screen bg-[#09070e] p-8 text-zinc-300"><div className="mx-auto max-w-3xl rounded-2xl border border-white/10 bg-[#14101b] p-8"><div className="mb-4 flex items-center gap-3 text-violet-300"><ShieldCheck size={26}/><b>VibeWave Administration</b></div><h1 className="text-2xl font-bold">Verifying administrator access</h1><p className="mt-2 text-sm text-zinc-400">Checking your administrator role and authenticator assurance before opening the control panel.</p></div></div>;
