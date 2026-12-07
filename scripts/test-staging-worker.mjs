@@ -14,6 +14,25 @@ await check("/health", 200, (body) =>
   body.database === "connected" && body.media_storage === "connected" && body.environment === "staging"
 );
 await check("/api/public/settings", 200, (body) => body.settings && typeof body.settings === "object");
+await check("/api/integrations/status", 200, (body) =>
+  ["livekit", "email", "ai", "payments"].every((name) =>
+    typeof body.integrations?.[name]?.configured === "boolean"
+  ) && !JSON.stringify(body).includes("SECRET")
+);
+const liveKitProbe = await fetch(new URL("/api/livekit/token", base), {
+  method: "POST",
+  headers: {
+    Origin: process.env.VIBEWAVE_STAGING_ORIGIN || "https://cloudflare-migration.vibewave-staging.pages.dev",
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({ room: "staging-smoke-room" }),
+});
+if (![401, 503].includes(liveKitProbe.status)) {
+  const body = await liveKitProbe.json().catch(() => ({}));
+  throw new Error(`LiveKit token guard returned unexpected HTTP ${liveKitProbe.status}: ${JSON.stringify(body)}`);
+}
+console.log(`PASS /api/livekit/token rejects unauthenticated smoke request -> HTTP ${liveKitProbe.status}`);
+
 await check("/api/radio/stations", 200, (body) => Array.isArray(body.stations));
 await check("/api/feed", 200, (body) => Array.isArray(body.data) && Array.isArray(body.items));
 await check("/api/feed?cursor=malformed", 400, (body) => body.error === "Invalid cursor");
@@ -31,6 +50,21 @@ if (preflight.status !== 204 || preflight.headers.get("access-control-allow-orig
   throw new Error(`Staging CORS preflight failed: HTTP ${preflight.status}; allow-origin=${preflight.headers.get("access-control-allow-origin")}`);
 }
 console.log("PASS staging Pages origin CORS preflight");
+const liveKitPreflight = await fetch(new URL("/api/livekit/token", base), {
+  method: "OPTIONS",
+  headers: {
+    Origin: stagingOrigin,
+    "Access-Control-Request-Method": "POST",
+    "Access-Control-Request-Headers": "authorization,content-type",
+  },
+});
+if (liveKitPreflight.status !== 204 ||
+    liveKitPreflight.headers.get("access-control-allow-origin") !== stagingOrigin ||
+    liveKitPreflight.headers.get("access-control-allow-credentials") !== "true") {
+  throw new Error(`LiveKit CORS preflight failed: HTTP ${liveKitPreflight.status}`);
+}
+console.log("PASS LiveKit authorization CORS preflight");
+
 
 const rejectedOrigin = "https://vibewave-staging.pages.dev.attacker.example";
 const rejected = await fetch(new URL("/api/feed", base), {
