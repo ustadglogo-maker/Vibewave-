@@ -13,7 +13,7 @@ async function request(path, options = {}) {
       ...(options.body ? { "Content-Type": "application/json" } : {}),
       ...options.headers,
     },
-    credentials: "omit",
+    credentials: options.credentials || "omit",
   });
 
   const payload = await response.json().catch(() => ({}));
@@ -28,6 +28,15 @@ async function request(path, options = {}) {
 
 export const cloudflareApi = {
   health: () => request("/health"),
+  getIntegrationStatus: () => request("/api/integrations/status"),
+  createLiveKitToken: ({ room }) => {
+    if (!room) throw new Error("A LiveKit room name is required.");
+    return request("/api/livekit/token", {
+      method: "POST",
+      credentials: "include",
+      body: JSON.stringify({ room }),
+    });
+  },
   getPublicSettings: () => request("/api/public/settings"),
   getRadioStations: () => request("/api/radio/stations"),
   getPublicProfile: (username) => {
