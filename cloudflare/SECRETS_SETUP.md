@@ -2,6 +2,12 @@
 
 This guide is for the Cloudflare **staging** Worker only. Do not add production secrets or switch production traffic as part of this setup.
 
+## Existing VibeWave account verification
+
+The staging Worker is configured with the existing Supabase project URL and publishable (anon) key as non-secret staging variables in `wrangler.toml`. These are public client identifiers, not privileged credentials. The Worker verifies the signed Supabase access token using the project's JWKS endpoint (ES256/RS256) and then checks the user's own `users.account_status` row through Supabase's authenticated REST API.
+
+If the project still issues legacy HS256 access tokens, add `SUPABASE_JWT_SECRET` as a **Cloudflare secret** on `vibewave-api-staging`. Do not add a Supabase service-role key. Do not paste any key into chat.
+
 ## LiveKit (required for the Live page)
 
 In Cloudflare Dashboard:
