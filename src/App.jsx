@@ -364,10 +364,24 @@ function ProfilePage(){
 function SettingsPage(){return <><PageHeading title="Settings & Privacy" sub="Your account settings and privacy controls."/><Card title="Account deletion and data export"><p className="muted text-sm">Secure data export, account deactivation and permanent account deletion are not yet connected to verified server-side workflows. No local-only button will claim to delete or export your data.</p><p className="mt-3 text-xs text-yellow-200">You can contact support@ustadgglobalservices.com for account assistance while these controls are being completed.</p></Card><Card title="Safety preferences"><p className="muted text-sm">Kids Safe Mode, presence controls and personalized safety preferences will be available after persistent account settings are implemented.</p></Card></>}
 function AIControlPanel(){return <div className="space-y-4"><Card title="AI moderation service unavailable"><p className="muted text-sm">No AI scanning is currently connected. The switches and activity feed are intentionally hidden so the platform does not claim to scan content when it cannot.</p><p className="mt-3 text-xs text-yellow-200">Before public uploads are enabled, connect and test image/video moderation, child-safety escalation, fake-news review, appeals and audit logging. Human review remains required.</p></Card></div>}
 function SimplePage({path}){const title=titles[path]||path.split('/').pop();return <><PageHeading title={title} sub="This VibeWave feature is not enabled yet."/><Card title="Feature unavailable"><p className="muted text-sm">This section will become active when its real database workflow, permissions, moderation and service integrations have been completed. No sample records, fake controls or pretend transactions are shown.</p></Card></>}
+const VIBEWAVE_PENDING_SIGNUP_KEY = 'vibewave.pendingSignup.v1'
+function readPendingSignup(){
+  try{
+    const saved=JSON.parse(window.localStorage.getItem(VIBEWAVE_PENDING_SIGNUP_KEY)||'null')
+    if(saved&&typeof saved.email==='string'&&/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(saved.email))return saved
+  }catch{}
+  return null
+}
+function savePendingSignup(email){
+  try{window.localStorage.setItem(VIBEWAVE_PENDING_SIGNUP_KEY,JSON.stringify({email:email.trim().toLowerCase(),createdAt:new Date().toISOString()}))}catch{}
+}
+function clearPendingSignup(){
+  try{window.localStorage.removeItem(VIBEWAVE_PENDING_SIGNUP_KEY)}catch{}
+}
 function AuthPage(){
   const navigate=useNavigate()
   const [tab,setTab]=useState('Register')
-  const [step,setStep]=useState('form')
+  const [step,setStep]=useState(()=>readPendingSignup()?'verify':'form')
   const [msg,setMsg]=useState('')
   const [busy,setBusy]=useState(false)
   const [show,setShow]=useState(false)
@@ -379,7 +393,7 @@ function AuthPage(){
   const [terms,setTerms]=useState(false)
   const [country,setCountry]=useState('NG')
   const [gender,setGender]=useState('')
-  const [data,setData]=useState({email:'',username:'',fullName:'',phone:'',dateOfBirth:'',city:'',otp:''})
+  const [data,setData]=useState(()=>({email:readPendingSignup()?.email||'',username:'',fullName:'',phone:'',dateOfBirth:'',city:'',otp:''}))
   useEffect(()=>{if(!supabase)return;let active=true;let adminMfaStarted=false;const handle=(event,session)=>{if(event==='PASSWORD_RECOVERY'){setTab('Forgot password');setStep('reset');setMsg('Choose a new password for your VibeWave account.')}else if(session&&['SIGNED_IN','INITIAL_SESSION'].includes(event)){if(session.user?.app_metadata?.role==='admin'){if(event==='INITIAL_SESSION'&&!adminMfaStarted){adminMfaStarted=true;setTimeout(()=>{if(active)startAdminMfa().catch(err=>{if(active)setMsg(err.message||'Could not start administrator verification.')})},0)}return}navigate('/app',{replace:true})}};supabase.auth.getSession().then(({data})=>{if(active&&data.session)handle('INITIAL_SESSION',data.session)});const {data:{subscription}}=supabase.auth.onAuthStateChange(handle);return ()=>{active=false;subscription.unsubscribe()}},[])
   const strength=password.length>=12?'Strong':password.length>=8?'Good':'Weak'
   const update=(key,value)=>setData(v=>({...v,[key]:value}))
@@ -405,12 +419,14 @@ function AuthPage(){
       try{
         const signupResult=await signUpWithEmail({email,password,profile:{username:data.username,fullName:data.fullName,phone:normalizedPhone,country:getSelectedCountry(country)?.name||'Other',city:data.city,dateOfBirth:data.dateOfBirth,gender},emailRedirectTo:VIBEWAVE_AUTH_REDIRECT})
         if(signupResult.existingAccount || signupResult.alreadyConfirmed){
+          clearPendingSignup()
           setTab('Login')
           setStep('form')
-          setMsg('An account with this email already exists. Please sign in, or use Forgot password if you cannot remember your password.')
+          setMsg('This email is already registered and verified. Sign in with your existing password, or use Forgot password if you need to reset it.')
         }else{
+          savePendingSignup(email)
           setStep('verify')
-          setMsg(signupResult.confirmationResent?'This email already has a VibeWave account awaiting confirmation. A fresh confirmation email has been requested. Check your inbox and spam folder.':'Account registration started. Check your email for a confirmation link or 6-digit code. Your phone number has been saved with the correct international country code.')
+          setMsg('Your registration has been saved in VibeWave. We requested email confirmation, but we cannot confirm that the message was delivered. Check your inbox and spam folder. If no email arrives, the email sender configuration needs attention.')
         }
       }catch(err){setMsg(err.message||'Could not create your account. Please try again.')}
       finally{setBusy(false)}
@@ -423,8 +439,8 @@ function AuthPage(){
         const {data:accountStatus,error:accountError}=await supabase.rpc('vw_my_account_status')
         if(accountError)throw accountError
         if(accountStatus?.status!=='active'){await signOut();throw new Error('This VibeWave account is '+accountStatus?.status+'. Contact support if you believe this is an error.')}
+        clearPendingSignup()
         if(result.user?.app_metadata?.role==='admin'){await startAdminMfa()}
-        
         else{setMsg('You are signed in successfully.');navigate('/app',{replace:true})}
       }catch(err){setMsg(err.message||'Login failed. Check your email and password.')}
       finally{setBusy(false)}
@@ -442,7 +458,7 @@ function AuthPage(){
   const verify=async()=>{
     if(!/^\d{6}$/.test(data.otp.trim())){setMsg('Enter the 6-digit code from your email.');return}
     setBusy(true);setMsg('')
-    try{await verifyEmailSignup({email,token:data.otp});const {data:{user}}=await supabase.auth.getUser();if(user?.app_metadata?.role==='admin'){await startAdminMfa()}else{setMsg('Email verified. Your VibeWave account is ready. Phone verification will be available when SMS delivery is configured.');navigate('/app',{replace:true})}}
+    try{await verifyEmailSignup({email,token:data.otp});clearPendingSignup();const {data:{user}}=await supabase.auth.getUser();if(user?.app_metadata?.role==='admin'){await startAdminMfa()}else{setMsg('Email verified. Your VibeWave account is ready.');navigate('/app',{replace:true})}}
     catch(err){setMsg(err.message||'The code could not be verified. Check it and try again.')}
     finally{setBusy(false)}
   }
@@ -452,7 +468,7 @@ function AuthPage(){
     setBusy(true);setMsg('')
     try{
       await resendSignupEmail({email,redirectTo:VIBEWAVE_AUTH_REDIRECT})
-      setMsg('The confirmation request was accepted. Email delivery still depends on the configured sender. Check your inbox and spam folder; if nothing arrives, use the sign-in option below if your account is already verified.')
+      setMsg('VibeWave accepted the resend request. This does not confirm that an email or code was delivered. Check your inbox and spam folder. Your registration remains saved on this device; if the email never arrives, the sender configuration needs to be fixed.')
     }
     catch(err){
       if(/already confirmed|user is already confirmed/i.test(err.message||'')){
