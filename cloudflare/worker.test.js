@@ -92,6 +92,7 @@ test("LiveKit token is signed for the authenticated user and requested room", as
     body: JSON.stringify({ room: "creator-room" }),
   }), env);
   assert.equal(response.status, 200);
+  assert.equal(response.headers.get("access-control-allow-credentials"), "true");
   const body = await response.json();
   assert.equal(body.server_url, env.LIVEKIT_URL);
   assert.equal(body.expires_in, 600);
