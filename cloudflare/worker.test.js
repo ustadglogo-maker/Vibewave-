@@ -70,6 +70,41 @@ test("LiveKit token endpoint requires a valid active VibeWave session", async ()
   assert.equal(response.status, 401);
 });
 
+test("LiveKit token is signed for the authenticated user and requested room", async () => {
+  const { env } = makeEnv();
+  env.LIVEKIT_API_KEY = "test-key";
+  env.LIVEKIT_API_SECRET = "test-secret-value";
+  env.LIVEKIT_URL = "wss://livekit.example.test";
+  env.DB.prepare = (sql) => ({
+    bind: () => ({
+      first: async () => sql.includes("FROM auth_sessions")
+        ? { id: "user-123", username: "creator", full_name: "Creator", account_status: "active", mfa_level: 1 }
+        : { ok: 1 },
+    }),
+  });
+  const response = await worker.fetch(new Request("https://api.test/api/livekit/token", {
+    method: "POST",
+    headers: {
+      Origin: "https://cloudflare-migration.vibewave-staging.pages.dev",
+      Cookie: "vw_session=abcdefghijklmnopqrstuvwxyz1234567890ABCDEFG",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ room: "creator-room" }),
+  }), env);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.server_url, env.LIVEKIT_URL);
+  assert.equal(body.expires_in, 600);
+  const payloadPart = body.token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+  const claims = JSON.parse(atob(payloadPart));
+  assert.equal(claims.iss, "test-key");
+  assert.equal(claims.sub, "user-123");
+  assert.equal(claims.video.room, "creator-room");
+  assert.equal(claims.video.roomJoin, true);
+  assert.equal(claims.video.canPublish, true);
+  assert.equal(body.token.includes("test-secret-value"), false);
+});
+
 test("LiveKit token endpoint reports missing credentials without leaking details", async () => {
   const { env } = makeEnv();
   const response = await worker.fetch(new Request("https://api.test/api/livekit/token", {
