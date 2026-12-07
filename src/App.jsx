@@ -140,7 +140,9 @@ function LivePage(){
     setJoining(true);setNotice('')
     let candidate=null
     try{
-      const credentials=await cloudflareApi.createLiveKitToken({room:safeRoom})
+      const {data:{session},error:sessionError}=await supabase.auth.getSession()
+      if(sessionError||!session?.access_token)throw new Error('Please sign in to VibeWave before joining a live room.')
+      const credentials=await cloudflareApi.createLiveKitToken({room:safeRoom,accessToken:session.access_token})
       const {Room,RoomEvent,Track}=await import('livekit-client')
       candidate=new Room({adaptiveStream:true,dynacast:true})
       candidate.on(RoomEvent.TrackSubscribed,(track,publication,participant)=>{
