@@ -18,7 +18,8 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^7.1.5",
-    "libphonenumber-js": "^1.11.20"
+    "libphonenumber-js": "^1.11.20",
+    "livekit-client": "^2.15.6"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.4",
