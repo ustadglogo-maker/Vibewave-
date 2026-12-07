@@ -8,7 +8,7 @@ import { Activity, AudioLines, Bell, CheckCircle2, ChevronRight, CircleUserRound
 
 const PlayerContext = createContext(null)
 const purple = '#6D28D9'
-const VIBEWAVE_AUTH_REDIRECT = 'https://vibewave-06x2.onrender.com/auth'
+const VIBEWAVE_AUTH_REDIRECT = typeof window !== 'undefined' ? `${window.location.origin}/auth` : '/auth'
 const appLinks = [
   ['/app','Home',Home],['/app/live','Live',Video],['/app/create','Create',Plus],['/app/radio','Radio',Radio],['/app/chat','Chat',MessageCircle],['/app/interactions','Engage',Heart],['/app/replays','Replays',Play],['/app/support','Support',Coins],['/app/wallet','Wallet',Wallet],['/app/earnings','Earnings',TrendingUp],['/app/referrals','Referrals',Globe2],['/app/profile','Profile',CircleUserRound],['/app/settings','Settings',Settings]
 ]
@@ -404,10 +404,10 @@ function AuthPage(){
       setBusy(true)
       try{
         const signupResult=await signUpWithEmail({email,password,profile:{username:data.username,fullName:data.fullName,phone:normalizedPhone,country:getSelectedCountry(country)?.name||'Other',city:data.city,dateOfBirth:data.dateOfBirth,gender},emailRedirectTo:VIBEWAVE_AUTH_REDIRECT})
-        if(signupResult.alreadyConfirmed){
+        if(signupResult.existingAccount || signupResult.alreadyConfirmed){
           setTab('Login')
           setStep('form')
-          setMsg('This email is already confirmed on VibeWave. Please sign in instead of registering again.')
+          setMsg('An account with this email already exists. Please sign in, or use Forgot password if you cannot remember your password.')
         }else{
           setStep('verify')
           setMsg(signupResult.confirmationResent?'This email already has a VibeWave account awaiting confirmation. A fresh confirmation email has been requested. Check your inbox and spam folder.':'Account registration started. Check your email for a confirmation link or 6-digit code. Your phone number has been saved with the correct international country code.')
