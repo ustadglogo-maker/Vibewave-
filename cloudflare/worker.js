@@ -29,6 +29,69 @@ function json(data, status = 200, origin = null) {
   return new Response(JSON.stringify(data), { status, headers });
 }
 
+function base64Url(value) {
+  const bytes = typeof value === "string" ? new TextEncoder().encode(value) : value;
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+}
+
+async function sha256Hex(value) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function readSessionCookie(request) {
+  const cookie = request.headers.get("Cookie") || "";
+  const match = cookie.match(/(?:^|;\\s*)(?:__Host-vw_session|vw_session)=([A-Za-z0-9_-]{32,128})(?:;|$)/);
+  return match?.[1] || null;
+}
+
+async function authenticatedUser(request, env) {
+  const token = readSessionCookie(request);
+  if (!token) return null;
+  const tokenHash = await sha256Hex(token);
+  return env.DB.prepare(`
+    SELECT u.id, u.username, u.full_name, u.account_status, s.mfa_level
+    FROM auth_sessions s
+    JOIN users u ON u.id = s.user_id
+    WHERE s.token_hash = ?
+      AND s.revoked_at IS NULL
+      AND s.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')
+    LIMIT 1
+  `).bind(tokenHash).first();
+}
+
+async function createLiveKitToken(env, user, room) {
+  const now = Math.floor(Date.now() / 1000);
+  const header = base64Url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+  const payload = base64Url(JSON.stringify({
+    iss: env.LIVEKIT_API_KEY,
+    sub: user.id,
+    name: user.full_name || user.username || "VibeWave user",
+    nbf: now - 5,
+    iat: now,
+    exp: now + 600,
+    video: {
+      roomJoin: true,
+      room,
+      canPublish: true,
+      canSubscribe: true,
+      canPublishData: true,
+    },
+  }));
+  const unsigned = header + "." + payload;
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(env.LIVEKIT_API_SECRET),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(unsigned));
+  return unsigned + "." + base64Url(new Uint8Array(signature));
+}
+
 function boundedLimit(raw, fallback, maximum) {
   const parsed = Number.parseInt(raw || String(fallback), 10);
   return Number.isFinite(parsed) ? Math.min(Math.max(parsed, 1), maximum) : fallback;
@@ -238,6 +301,40 @@ export default {
         await env.DB.prepare("SELECT 1 AS ok").first();
         await env.MEDIA.list({ limit: 1 });
         return json({ ok: true, service: "vibewave-api", database: "connected", media_storage: "connected", environment: env.APP_ENV || "production" }, 200, origin);
+      }
+      if (url.pathname === "/api/integrations/status" && request.method === "GET") {
+        return json({
+          integrations: {
+            livekit: { configured: Boolean(env.LIVEKIT_API_KEY && env.LIVEKIT_API_SECRET && env.LIVEKIT_URL) },
+            email: { configured: Boolean(env.RESEND_API_KEY && env.RESEND_FROM_EMAIL) },
+            ai: { configured: Boolean(env.OPENAI_API_KEY || env.AI_API_KEY) },
+            payments: { configured: Boolean(env.PAYSTACK_SECRET_KEY || env.STRIPE_SECRET_KEY) },
+          },
+        }, 200, origin);
+      }
+      if (url.pathname === "/api/livekit/token" && request.method === "POST") {
+        if (!isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required." }, 403, origin);
+        if (!env.LIVEKIT_API_KEY || !env.LIVEKIT_API_SECRET || !env.LIVEKIT_URL) {
+          return json({ error: "LiveKit is not configured on this environment." }, 503, origin);
+        }
+        const user = await authenticatedUser(request, env);
+        if (!user || user.account_status !== "active") {
+          return json({ error: "Sign in with an active VibeWave account to join a live room." }, 401, origin);
+        }
+        let input;
+        try {
+          const raw = await request.text();
+          if (raw.length > 2048) return json({ error: "Request is too large." }, 413, origin);
+          input = JSON.parse(raw || "{}");
+        } catch {
+          return json({ error: "Invalid JSON request." }, 400, origin);
+        }
+        const room = typeof input.room === "string" ? input.room.trim() : "";
+        if (!/^[a-zA-Z0-9_-]{3,64}$/.test(room)) {
+          return json({ error: "Room name must be 3–64 letters, numbers, underscores or hyphens." }, 400, origin);
+        }
+        const token = await createLiveKitToken(env, user, room);
+        return json({ token, server_url: env.LIVEKIT_URL, expires_in: 600 }, 200, origin);
       }
       if (url.pathname === "/api/public/settings" && request.method === "GET") {
         const result = await env.DB.prepare("SELECT setting_key, setting_value FROM platform_settings WHERE setting_key IN (?, ?, ?, ?, ?, ?, ?)").bind(...PUBLIC_SETTING_KEYS).all();
