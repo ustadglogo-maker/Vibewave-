@@ -33,10 +33,13 @@ export async function signUpWithEmail({ email, password, profile, emailRedirectT
   // can receive a successful /resend response without needing another email.
   // Send them to sign-in instead of trapping them on the verification screen.
   if (Array.isArray(data.user?.identities) && data.user.identities.length === 0) {
-    return { ...data, existingAccount: true, confirmationResent: false }
+    return { ...data, existingAccount: true, alreadyConfirmed: true, confirmationResent: false }
+  }
+  if (data.session || data.user?.email_confirmed_at || data.user?.confirmed_at) {
+    return { ...data, alreadyConfirmed: true, confirmationResent: false }
   }
 
-  return { ...data, confirmationResent: false }
+  return { ...data, accountCreated: Boolean(data.user?.id), confirmationResent: false }
 }
 
 export async function signInWithEmail({ email, password }) {
