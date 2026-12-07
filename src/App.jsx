@@ -450,8 +450,16 @@ function AuthPage(){
   const confirmPhoneCode=async()=>{setBusy(true);setMsg('');try{await verifyPhoneOtp({token:data.otp});const {data:{user}}=await supabase.auth.getUser();const {data:accountStatus,error:accountError}=await supabase.rpc('vw_my_account_status');if(accountError)throw accountError;if(accountStatus?.status!=='active'){await signOut();throw new Error('This VibeWave account is '+accountStatus?.status+'. Contact support if you believe this is an error.')}if(user?.app_metadata?.role==='admin'){await startAdminMfa()}else{navigate('/app',{replace:true})}}catch(err){setMsg(err.message||'Phone verification failed. Check the code and try again.')}finally{setBusy(false)}}
   const resend=async()=>{
     setBusy(true);setMsg('')
-    try{await resendSignupEmail({email,redirectTo:VIBEWAVE_AUTH_REDIRECT});setMsg('A new confirmation email has been requested. Check your inbox and spam folder.')}
-    catch(err){setMsg(err.message||'Could not resend the verification code.')}
+    try{
+      await resendSignupEmail({email,redirectTo:VIBEWAVE_AUTH_REDIRECT})
+      setMsg('The confirmation request was accepted. Email delivery still depends on the configured sender. Check your inbox and spam folder; if nothing arrives, use the sign-in option below if your account is already verified.')
+    }
+    catch(err){
+      if(/already confirmed|user is already confirmed/i.test(err.message||'')){
+        setTab('Login');setStep('form')
+        setMsg('This email is already verified. Please sign in, or use Forgot password if needed.')
+      }else setMsg(err.message||'Could not resend the verification code.')
+    }
     finally{setBusy(false)}
   }
   return <div className="mx-auto max-w-xl">
@@ -478,8 +486,9 @@ function AuthPage(){
         <input className="field text-center text-xl tracking-[.4em]" inputMode="numeric" maxLength={6} placeholder="6-digit code (if provided)" value={data.otp} onChange={e=>update('otp',e.target.value.replace(/\D/g,'').slice(0,6))}/>
         <button className="btn-primary w-full" disabled={busy||data.otp.trim().length!==6} onClick={verify}>{busy?'Verifying…':'Verify with code'}</button>
         <button className="w-full text-sm text-purple-300" disabled={busy} onClick={resend}>Resend confirmation email</button>
-        <button className="w-full text-sm muted" onClick={()=>{setStep('form');setMsg('')}}>Back to registration</button>
-        <p className="muted text-xs">Email verification is required to activate your account. Phone verification is optional and is not needed to continue registration.</p>
+        <button className="w-full rounded-xl border border-purple-400/30 px-3 py-2 text-sm text-purple-200" disabled={busy} onClick={()=>{setTab('Login');setStep('form');setMsg('If you have already confirmed this email, sign in here. If you have forgotten your password, choose Forgot password.')}}>Already verified? Go to sign in</button>
+        <button className="w-full text-sm muted" disabled={busy} onClick={()=>{setTab('Register');setStep('form');setMsg('')}}>Back to registration</button>
+        <p className="muted text-xs">Email verification is required for new accounts. Phone verification is optional. A successful resend request does not guarantee delivery; the email sender must be correctly configured.</p>
       </div>}
       {msg&&<p className="mt-4 rounded-xl bg-white/5 p-3 text-sm text-yellow-200" role="status">{msg}</p>}
     </Card>
