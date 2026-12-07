@@ -36,11 +36,11 @@ const missing = [...sourceTables].filter((name) => !cloudflareTables.has(aliases
 const mappedSourceNames = new Set([...sourceTables].map((name) => aliases[name] || name));
 const cloudflareOnly = [...cloudflareTables].filter((name) => !mappedSourceNames.has(name)).sort();
 
-console.log(\`Source migration files: \${sourceFiles.length}\`);
-console.log(\`Cloudflare migration files: \${cloudflareFiles.length}\`);
-console.log(\`Source tables across the full migration chain: \${sourceTables.size}\`);
-console.log(\`Cloudflare migration tables: \${cloudflareTables.size}\`);
-console.log(\`Table-name coverage: \${sourceTables.size - missing.length}/\${sourceTables.size}\`);
+console.log("Source migration files: " + sourceFiles.length);
+console.log("Cloudflare migration files: " + cloudflareFiles.length);
+console.log("Source tables across the full migration chain: " + sourceTables.size);
+console.log("Cloudflare migration tables: " + cloudflareTables.size);
+console.log("Table-name coverage: " + (sourceTables.size - missing.length) + "/" + sourceTables.size);
 console.log("Source aliases:", JSON.stringify(aliases));
 console.log("Cloudflare-only tables:", cloudflareOnly.join(", ") || "none");
 
