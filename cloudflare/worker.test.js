@@ -22,6 +22,68 @@ function makeEnv({ rows = [] } = {}) {
   return { env: { DB, APP_ENV: "test", MEDIA: { get: async () => null, list: async () => ({ objects: [] }) } }, calls };
 }
 
+test("integration readiness reports configured services without exposing secret values", async () => {
+  const { env } = makeEnv();
+  env.LIVEKIT_API_KEY = "test-livekit-key";
+  env.LIVEKIT_API_SECRET = "test-livekit-secret";
+  env.LIVEKIT_URL = "wss://livekit.example.test";
+  env.RESEND_API_KEY = "test-resend-secret";
+  env.RESEND_FROM_EMAIL = "noreply@example.test";
+  env.OPENAI_API_KEY = "test-ai-secret";
+  const response = await worker.fetch(new Request("https://api.test/api/integrations/status"), env);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.integrations.livekit.configured, true);
+  assert.equal(body.integrations.email.configured, true);
+  assert.equal(body.integrations.ai.configured, true);
+  assert.equal(body.integrations.payments.configured, false);
+  assert.equal(JSON.stringify(body).includes("test-livekit-secret"), false);
+  assert.equal(JSON.stringify(body).includes("test-resend-secret"), false);
+});
+
+test("LiveKit token endpoint rejects untrusted origins", async () => {
+  const { env } = makeEnv();
+  env.LIVEKIT_API_KEY = "key";
+  env.LIVEKIT_API_SECRET = "secret";
+  env.LIVEKIT_URL = "wss://livekit.example.test";
+  const response = await worker.fetch(new Request("https://api.test/api/livekit/token", {
+    method: "POST",
+    headers: { Origin: "https://evil.example", "Content-Type": "application/json" },
+    body: JSON.stringify({ room: "public-room" }),
+  }), env);
+  assert.equal(response.status, 403);
+});
+
+test("LiveKit token endpoint requires a valid active VibeWave session", async () => {
+  const { env } = makeEnv();
+  env.LIVEKIT_API_KEY = "key";
+  env.LIVEKIT_API_SECRET = "secret";
+  env.LIVEKIT_URL = "wss://livekit.example.test";
+  const response = await worker.fetch(new Request("https://api.test/api/livekit/token", {
+    method: "POST",
+    headers: {
+      Origin: "https://cloudflare-migration.vibewave-staging.pages.dev",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ room: "public-room" }),
+  }), env);
+  assert.equal(response.status, 401);
+});
+
+test("LiveKit token endpoint reports missing credentials without leaking details", async () => {
+  const { env } = makeEnv();
+  const response = await worker.fetch(new Request("https://api.test/api/livekit/token", {
+    method: "POST",
+    headers: {
+      Origin: "https://cloudflare-migration.vibewave-staging.pages.dev",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ room: "public-room" }),
+  }), env);
+  assert.equal(response.status, 503);
+  assert.match((await response.json()).error, /not configured/i);
+});
+
 test("health checks the D1 binding", async () => {
   const { env } = makeEnv();
   const response = await worker.fetch(new Request("https://api.test/health"), env);
