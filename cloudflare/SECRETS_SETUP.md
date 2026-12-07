@@ -4,9 +4,9 @@ This guide is for the Cloudflare **staging** Worker only. Do not add production 
 
 ## Existing VibeWave account verification
 
-The staging Worker is configured with the existing Supabase project URL and publishable (anon) key as non-secret staging variables in `wrangler.toml`. These are public client identifiers, not privileged credentials. The Worker verifies the signed Supabase access token using the project's JWKS endpoint (ES256/RS256) and then checks the user's own `users.account_status` row through Supabase's authenticated REST API.
+The staging Worker has `SUPABASE_URL` and the Supabase publishable key configured as non-secret variables in `wrangler.toml`. The publishable key is safe for client use; it is not a service-role key. The LiveKit token endpoint accepts the current user's Supabase access token in the Authorization header, verifies its signature using the project's JWKS endpoint (ES256/RS256), and checks the user's active account row through Supabase's authenticated REST API.
 
-If the project still issues legacy HS256 access tokens, add `SUPABASE_JWT_SECRET` as a **Cloudflare secret** on `vibewave-api-staging`. Do not add a Supabase service-role key. Do not paste any key into chat.
+Only if your Supabase project still issues legacy HS256 access tokens, add `SUPABASE_JWT_SECRET` as a **Cloudflare secret** on `vibewave-api-staging`. Never add a Supabase service-role key.
 
 ## LiveKit (required for the Live page)
 
@@ -54,7 +54,7 @@ Do not configure both payment providers unless the payment flow explicitly suppo
 - `GET /api/integrations/status` reports whether each provider's required bindings are present. It returns booleans only and never returns secret values.
 - `POST /api/livekit/token` checks the trusted frontend Origin, requires an active VibeWave D1 session, validates the room name, and issues a 10-minute LiveKit JWT signed server-side using `LIVEKIT_API_SECRET`.
 - The Live page uses the LiveKit browser SDK to request a token, connect to a room, publish microphone/camera and leave the room.
-- The token endpoint does not accept a user identity from the browser. The user identity comes from the hashed server-side session record.
+- The token endpoint does not accept a user identity from the browser. The user identity comes from the verified Supabase token and the matching active account record.
 
 ## Current blockers before a real user can join
 
