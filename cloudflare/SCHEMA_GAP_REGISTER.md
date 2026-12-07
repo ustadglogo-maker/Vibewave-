@@ -81,3 +81,21 @@ Before enabling login:
 8. Require explicit user approval before production data/schema changes or traffic cutover.
 
 **No production deployment, migration, billing upgrade, or data modification is authorized by this register.**
+
+## Verified field-level differences in the current feature-schema draft
+
+The following comparisons are based on the literal source definitions in `202612060001_initial_schema.sql` / `202612060002_platform_control_center.sql` and the candidate D1 definitions in `0002_feature_schema.sql`. These are not theoretical risks; the field names and shapes differ in the committed SQL.
+
+| Table | Source PostgreSQL fields | Current D1 draft fields | Reconciliation required |
+|---|---|---|---|
+| support_payments | `amount NUMERIC(14,2)`, `currency`, `status`, `provider` | `amount_minor`, `currency`, constrained status, `provider`, `provider_reference` | Define currency exponent and reversible amount conversion; preserve source payment status/provider semantics. |
+| wallet_transactions | `amount NUMERIC(14,2)`, `currency`, `kind`, `status`, `reference` | `amount_minor`, `currency`, `kind`, constrained status, `reference`, `metadata` | Convert amounts with explicit currency rules; confirm status mapping and unique-reference idempotency. |
+| withdrawals | `amount`, `fee`, `net_amount`, `currency`, `method`, `status` | `amount_minor`, `fee_minor`, `net_amount_minor`, `currency`, `method`, plus reviewer/provider fields | Reconcile source precision, nullability and statuses; validate `net_amount = amount - fee` during import. |
+| coin_transactions | `coin_amount`, `money_amount`, `currency`, `transaction_type`, `provider`, `provider_reference`, `status` | `amount`, `kind`, `reference`, `created_at` | Draft omits several source financial/audit fields and changes names; do not migrate these rows until the target model is corrected. |
+| marketplace_orders | `amount`, `platform_fee`, `currency`, `status`, `payment_reference` | `quantity`, `total_minor`, `currency`, `status`, `provider_reference` | Preserve amount and platform-fee semantics; quantity/total is an extension, not a direct column mapping. |
+| worker_compensation | `compensation_type`, `source_key`, `rate`, `currency`, `active` | `amount_minor`, `currency`, `period_start`, `period_end`, `status` | Draft changes the compensation model; restore the source rate/type/source contract or document an approved redesign. |
+| worker_payout_requests | `amount`, `currency`, `payout_method`, `payout_details`, `status`, `reviewed_by` | `amount_minor`, `currency`, `status`, `created_at` | Draft omits payout method/details and reviewer; these are required for an auditable payout workflow. |
+| integration_configs | `platform`, `enabled`, `public_config`, `secret_reference`, menu visibility flags | `integration_key`, `public_config`, `enabled`, `updated_at` | Align the unique platform identifier and retain secret reference and visibility controls. |
+| app_releases | `version`, `minimum_version`, `update_mode`, `release_notes`, `published_at` | `version`, `title`, `notes`, `status`, `published_at` | Draft omits minimum-version/update-mode policy and substitutes title/status; define compatibility before release controls are exposed. |
+
+The checker in `scripts/check-schema-coverage.mjs` intentionally reports table-name coverage only. It must not be interpreted as evidence that these field-level contracts, types, defaults, nullability, foreign keys, indexes, triggers or authorization behavior match.
