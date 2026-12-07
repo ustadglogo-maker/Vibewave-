@@ -22,6 +22,7 @@ function json(data, status = 200, origin = null) {
   };
   if (isAllowedOrigin(origin)) {
     headers["access-control-allow-origin"] = origin;
+    headers["access-control-allow-credentials"] = "true";
     headers["vary"] = "Origin";
     headers["access-control-allow-methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS";
     headers["access-control-allow-headers"] = "Content-Type, Authorization";
@@ -292,6 +293,7 @@ export default {
       // reflected as the literal origin "null".
       if (origin && isAllowedOrigin(origin)) {
         preflightHeaders.set("access-control-allow-origin", origin);
+        preflightHeaders.set("access-control-allow-credentials", "true");
       }
       return new Response(null, { status: 204, headers: preflightHeaders });
     }
@@ -381,7 +383,7 @@ export default {
           "cache-control": "public, max-age=300", "x-content-type-options": "nosniff",
         });
         if (object.httpMetadata?.contentDisposition) headers.set("content-disposition", object.httpMetadata.contentDisposition);
-        if (isAllowedOrigin(origin)) { headers.set("access-control-allow-origin", origin); headers.set("vary", "Origin"); }
+        if (isAllowedOrigin(origin)) { headers.set("access-control-allow-origin", origin); headers.set("access-control-allow-credentials", "true"); headers.set("vary", "Origin"); }
         return new Response(object.body, { headers });
       }
       if (url.pathname.startsWith("/api/")) return json({ error: "API route is not available yet." }, 501, origin);
