@@ -17,9 +17,9 @@ function readTables(files) {
   const tables = new Set();
   for (const file of files) {
     const sql = fs.readFileSync(path.join(root, file), "utf8");
-    const matches = sql.matchAll(/CREATE\\s+TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?(?:public\\.)?["'\x60]?([a-z_][a-z0-9_]*)/gi);
+    const matches = sql.matchAll(/CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:public\.)?["'\x60]?([a-z_][a-z0-9_]*)/gi);
     for (const match of matches) tables.add(match[1].toLowerCase());
-    const dropped = sql.matchAll(/DROP\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?(?:public\\.)?["'\x60]?([a-z_][a-z0-9_]*)/gi);
+    const dropped = sql.matchAll(/DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:public\.)?["'\x60]?([a-z_][a-z0-9_]*)/gi);
     for (const match of dropped) tables.delete(match[1].toLowerCase());
   }
   return tables;
@@ -36,11 +36,11 @@ const missing = [...sourceTables].filter((name) => !cloudflareTables.has(aliases
 const mappedSourceNames = new Set([...sourceTables].map((name) => aliases[name] || name));
 const cloudflareOnly = [...cloudflareTables].filter((name) => !mappedSourceNames.has(name)).sort();
 
-console.log(`Source migration files: ${sourceFiles.length}`);
-console.log(`Cloudflare migration files: ${cloudflareFiles.length}`);
-console.log(`Source tables across the full migration chain: ${sourceTables.size}`);
-console.log(`Cloudflare migration tables: ${cloudflareTables.size}`);
-console.log(`Table-name coverage: ${sourceTables.size - missing.length}/${sourceTables.size}`);
+console.log(\`Source migration files: \${sourceFiles.length}\`);
+console.log(\`Cloudflare migration files: \${cloudflareFiles.length}\`);
+console.log(\`Source tables across the full migration chain: \${sourceTables.size}\`);
+console.log(\`Cloudflare migration tables: \${cloudflareTables.size}\`);
+console.log(\`Table-name coverage: \${sourceTables.size - missing.length}/\${sourceTables.size}\`);
 console.log("Source aliases:", JSON.stringify(aliases));
 console.log("Cloudflare-only tables:", cloudflareOnly.join(", ") || "none");
 
