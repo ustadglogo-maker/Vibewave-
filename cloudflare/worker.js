@@ -33,7 +33,7 @@ function base64Url(value) {
   const bytes = typeof value === "string" ? new TextEncoder().encode(value) : value;
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
 }
 
 async function sha256Hex(value) {
@@ -43,7 +43,7 @@ async function sha256Hex(value) {
 
 function readSessionCookie(request) {
   const cookie = request.headers.get("Cookie") || "";
-  const match = cookie.match(/(?:^|;\\s*)(?:__Host-vw_session|vw_session)=([A-Za-z0-9_-]{32,128})(?:;|$)/);
+  const match = cookie.match(/(?:^|;\s*)(?:__Host-vw_session|vw_session)=([A-Za-z0-9_-]{32,128})(?:;|$)/);
   return match?.[1] || null;
 }
 
