@@ -28,22 +28,12 @@ export async function signUpWithEmail({ email, password, profile, emailRedirectT
   })
   if (error) throw error
 
-  // Supabase deliberately returns an empty identities array for an existing
-  // account in some signup flows. In that case, request a fresh confirmation
-  // email instead of telling the person to wait for an email that was not sent.
+  // Supabase returns an empty identities array when this email already has
+  // an account. Do not claim a confirmation email was sent: confirmed users
+  // can receive a successful /resend response without needing another email.
+  // Send them to sign-in instead of trapping them on the verification screen.
   if (Array.isArray(data.user?.identities) && data.user.identities.length === 0) {
-    const { data: resendData, error: resendError } = await db.auth.resend({
-      type: 'signup',
-      email: normalizedEmail,
-      options: emailRedirectTo ? { emailRedirectTo } : undefined,
-    })
-    if (resendError) {
-      if (/already confirmed|user is already confirmed/i.test(resendError.message || '')) {
-        return { ...data, alreadyConfirmed: true, confirmationResent: false }
-      }
-      throw resendError
-    }
-    return { ...data, confirmationResent: true, resend: resendData }
+    return { ...data, existingAccount: true, confirmationResent: false }
   }
 
   return { ...data, confirmationResent: false }
