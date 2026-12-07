@@ -48,7 +48,94 @@ function readSessionCookie(request) {
   return match?.[1] || null;
 }
 
+function decodeBase64Url(value) {
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
+  const binary = atob(padded);
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+}
+
+function decodeJwtPart(value) {
+  return JSON.parse(new TextDecoder().decode(decodeBase64Url(value)));
+}
+
+async function verifySupabaseAccessToken(token, env) {
+  if (!env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) return null;
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  let header, claims;
+  try {
+    header = decodeJwtPart(parts[0]);
+    claims = decodeJwtPart(parts[1]);
+  } catch { return null; }
+
+  const now = Math.floor(Date.now() / 1000);
+  const issuer = env.SUPABASE_URL.replace(/\/$/, "") + "/auth/v1";
+  const audience = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+  if (claims.iss !== issuer || !audience.includes("authenticated") ||
+      claims.role !== "authenticated" || !claims.sub ||
+      !Number.isFinite(claims.exp) || claims.exp <= now ||
+      (claims.nbf && claims.nbf > now + 30)) return null;
+
+  const signedData = new TextEncoder().encode(parts[0] + "." + parts[1]);
+  const signature = decodeBase64Url(parts[2]);
+  let verified = false;
+  try {
+    if (header.alg === "HS256" && env.SUPABASE_JWT_SECRET) {
+      const key = await crypto.subtle.importKey(
+        "raw", new TextEncoder().encode(env.SUPABASE_JWT_SECRET),
+        { name: "HMAC", hash: "SHA-256" }, false, ["verify"],
+      );
+      verified = await crypto.subtle.verify("HMAC", key, signature, signedData);
+    } else if (header.alg === "ES256" || header.alg === "RS256") {
+      const jwksUrl = new URL("/auth/v1/.well-known/jwks.json", env.SUPABASE_URL);
+      const response = await fetch(jwksUrl);
+      if (!response.ok) return null;
+      const jwks = await response.json();
+      const jwk = jwks.keys?.find((item) => item.kid === header.kid && (!item.use || item.use === "sig"));
+      if (!jwk) return null;
+      const algorithm = header.alg === "ES256"
+        ? { name: "ECDSA", namedCurve: "P-256" }
+        : { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
+      const key = await crypto.subtle.importKey("jwk", jwk, algorithm, false, ["verify"]);
+      const verifyAlgorithm = header.alg === "ES256"
+        ? { name: "ECDSA", hash: "SHA-256" }
+        : { name: "RSASSA-PKCS1-v1_5" };
+      verified = await crypto.subtle.verify(verifyAlgorithm, key, signature, signedData);
+    }
+  } catch { return null; }
+  if (!verified) return null;
+
+  const profileUrl = new URL("/rest/v1/users", env.SUPABASE_URL);
+  profileUrl.searchParams.set("id", "eq." + claims.sub);
+  profileUrl.searchParams.set("select", "id,username,full_name,account_status");
+  profileUrl.searchParams.set("limit", "1");
+  try {
+    const profileResponse = await fetch(profileUrl, {
+      headers: {
+        apikey: env.SUPABASE_ANON_KEY,
+        Authorization: "Bearer " + token,
+      },
+    });
+    if (!profileResponse.ok) return null;
+    const profiles = await profileResponse.json();
+    const profile = Array.isArray(profiles) ? profiles[0] : null;
+    if (!profile || profile.id !== claims.sub || profile.account_status !== "active") return null;
+    return {
+      id: profile.id,
+      username: profile.username,
+      full_name: profile.full_name,
+      account_status: profile.account_status,
+      mfa_level: claims.aal === "aal2" ? 2 : 1,
+    };
+  } catch { return null; }
+}
+
 async function authenticatedUser(request, env) {
+  const authorization = request.headers.get("Authorization") || "";
+  const bearer = authorization.match(/^Bearer\s+(.+)$/i)?.[1];
+  if (bearer) return verifySupabaseAccessToken(bearer, env);
+
   const token = readSessionCookie(request);
   if (!token) return null;
   const tokenHash = await sha256Hex(token);
