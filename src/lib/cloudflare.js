@@ -29,11 +29,11 @@ async function request(path, options = {}) {
 export const cloudflareApi = {
   health: () => request("/health"),
   getIntegrationStatus: () => request("/api/integrations/status"),
-  createLiveKitToken: ({ room }) => {
+  createLiveKitToken: ({ room, accessToken }) => {
     if (!room) throw new Error("A LiveKit room name is required.");
     return request("/api/livekit/token", {
       method: "POST",
-      credentials: "include",
+      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
       body: JSON.stringify({ room }),
     });
   },
