@@ -929,6 +929,17 @@ async function getOwnedMediaAsset(env, user, assetId, request) {
   return { response: new Response(object.body, { status, headers }) };
 }
 
+
+async function listOwnedMediaAssets(env, user, url) {
+  if (!user || user.account_status !== "active") return { error: "Authentication required", status: 401 };
+  const limit = boundedLimit(url.searchParams.get("limit"), 50, 100);
+  const cursor = url.searchParams.get("before");
+  const result = cursor
+    ? await env.DB.prepare("SELECT id, original_name, content_type, size_bytes, created_at FROM media_assets WHERE user_id = ? AND created_at < ? ORDER BY created_at DESC LIMIT ?").bind(user.id, cursor, limit).all()
+    : await env.DB.prepare("SELECT id, original_name, content_type, size_bytes, created_at FROM media_assets WHERE user_id = ? ORDER BY created_at DESC LIMIT ?").bind(user.id, limit).all();
+  return { assets: result.results || [] };
+}
+
 async function deleteOwnedMediaAsset(env, user, assetId) {
   if (!user || user.account_status !== "active") return { error: "Authentication required", status: 401 };
   const asset = await env.DB.prepare("SELECT object_key FROM media_assets WHERE id = ? AND user_id = ? LIMIT 1").bind(assetId, user.id).first();
@@ -1177,6 +1188,12 @@ export default {
         const user = await authenticatedUser(request, env);
         if (!user) return json({ error: "Sign in to abort this upload." }, 401, origin);
         const result = await abortMultipartMediaUpload(env, user, multipartAbortMatch[1]);
+        return json(result, result.status || 200, origin);
+      }
+      if (url.pathname === "/api/me/media" && request.method === "GET") {
+        const user = await authenticatedUser(request, env);
+        if (!user) return json({ error: "Sign in to view your files." }, 401, origin);
+        const result = await listOwnedMediaAssets(env, user, url);
         return json(result, result.status || 200, origin);
       }
       if (url.pathname === "/api/media/upload" && request.method === "POST") {
