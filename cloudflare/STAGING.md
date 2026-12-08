@@ -11,6 +11,10 @@
 - R2: `vibewave-staging-media`
 - Region: EU / WEUR
 - Worker environment variable: `APP_ENV=staging`
+- Workers AI binding: `AI` (Cloudflare Workers AI)
+- Text safety model: `@cf/meta/llama-guard-3-8b` (Llama Guard 3)
+- Staging Worker deployment with the AI binding: `eb3082556a5c4c94871bb2625457c022` (2026-12-08)
+- The staging Worker keeps its existing D1, R2, Firebase project ID, Supabase publishable configuration, and LiveKit secrets; the AI binding was added without replacing those bindings.
 
 ## Frontend staging target
 
@@ -36,6 +40,12 @@ The Wrangler `d1_migrations` history table was initialized with the applied migr
 
 The migration chain is also tested in CI on a disposable local D1 database using Wrangler's migration runner, including migration-history, foreign-key, audit-column, and append-only trigger checks.
 
+## AI moderation boundary
+
+- New text safety moderation calls Cloudflare Workers AI through the `AI` binding and Llama Guard 3.
+- A successful binding check means the Worker can access the configured AI service; individual model calls may still fail and are recorded as unavailable.
+- Image/video inspection, AI-authorship detection, and live-web fact-checking are not enabled. Do not label those features as active.
+
 ## Staging API routes currently deployed
 
 - `GET /health` (checks both D1 and R2 bindings)
@@ -51,6 +61,6 @@ The migration chain is also tested in CI on a disposable local D1 database using
 
 - The existing production D1 database and production R2 bucket were not modified.
 - The Render/Supabase frontend remains the live application.
-- No public registration, login, password reset, upload, chat, wallet, payment, or admin write routes are enabled in staging. The PBKDF2 benchmark route used for CPU testing was removed after the test.
+- No public registration, login, password reset, upload, chat, wallet, payment, or admin write routes are enabled in staging. The current frontend registration and sign-in helpers still use Supabase Auth; Firebase project configuration and Worker token verification exist, but Firebase is not yet the frontend's primary sign-in provider. The PBKDF2 benchmark route used for CPU testing was removed after the test.
 - The staging Worker and Pages project are not a production replacement. Full auth, feature parity, data migration, browser testing, and final cutover remain required.
 - No paid Cloudflare plan was enabled and no custom domain was attached.
