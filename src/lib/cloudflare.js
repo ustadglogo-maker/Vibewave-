@@ -72,6 +72,16 @@ export const cloudflareApi = {
     if (cursor) params.set("cursor", cursor);
     return request(`/api/videos/${encodeURIComponent(videoId)}/comments?${params.toString()}`);
   },
+  createVideoComment: ({ videoId, body, accessToken }) => {
+    if (!videoId) throw new Error("A video id is required.");
+    if (typeof body !== "string" || !body.trim()) throw new Error("Comment text is required.");
+    if (body.trim().length > 1000) throw new Error("Comments must be 1,000 characters or fewer.");
+    return request(`/api/videos/${encodeURIComponent(videoId)}/comments`, {
+      method: "POST",
+      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+      body: JSON.stringify({ body: body.trim() }),
+    });
+  },
   getFeed: ({ limit = 20, cursor = null, feedMode = "for_you", accessToken } = {}) => {
     const params = new URLSearchParams({ limit: String(limit), feed_mode: feedMode });
     if (cursor) params.set("cursor", cursor);
