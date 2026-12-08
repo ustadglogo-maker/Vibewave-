@@ -944,11 +944,13 @@ export default {
       if (url.pathname === "/api/internal/firebase-claims" && request.method === "POST") {
         const expectedSecret = env.FIREBASE_ADMIN_CLAIM_SECRET;
         const suppliedSecret = request.headers.get("x-vw-claim-secret") || "";
-        if (!expectedSecret || suppliedSecret.length !== expectedSecret.length ||
-            !crypto.subtle.timingSafeEqual(
-              new TextEncoder().encode(suppliedSecret),
-              new TextEncoder().encode(expectedSecret)
-            )) {
+        const suppliedBytes = new TextEncoder().encode(suppliedSecret);
+        const expectedBytes = new TextEncoder().encode(expectedSecret || "");
+        let secretDifference = suppliedBytes.length ^ expectedBytes.length;
+        for (let i = 0; i < Math.max(suppliedBytes.length, expectedBytes.length); i++) {
+          secretDifference |= (suppliedBytes[i] || 0) ^ (expectedBytes[i] || 0);
+        }
+        if (!expectedSecret || secretDifference !== 0) {
           return json({ error: "Forbidden" }, 403, origin);
         }
         let input;
