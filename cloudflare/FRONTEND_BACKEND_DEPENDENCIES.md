@@ -70,7 +70,7 @@ The browser still uses Supabase Auth for:
 - TOTP MFA enrollment, challenge and verification.
 - Admin role / MFA assurance checks and sign-out.
 
-Cloudflare-native authentication is not implemented. Public Cloudflare reads are anonymous; authenticated Worker actions receive the current Supabase access token as a bearer token. This transitional bridge does not replace Supabase Auth or create Cloudflare-native sessions.
+Cloudflare-native authentication is not implemented. Public Cloudflare reads are anonymous; authenticated Worker actions receive the current Supabase access token as a bearer token. Admin actions additionally require an active D1 user with `role='admin'` and MFA level 2. This transitional bridge does not replace Supabase Auth or create Cloudflare-native sessions.
 
 ## Release gates before switching off Supabase
 
