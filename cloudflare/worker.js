@@ -1028,6 +1028,9 @@ export default {
           return json({ error: "Could not verify the existing VibeWave profile. Please try again." }, 503, origin);
         }
 
+        if (legacyProfile && legacyProfile.account_status && legacyProfile.account_status !== "active") {
+          return json({ error: "This existing VibeWave account is " + legacyProfile.account_status + ". Contact support before linking Firebase." }, 403, origin);
+        }
         const username = String(legacyProfile?.username || suppliedProfile.username || "").trim().toLowerCase();
         const fullName = String(legacyProfile?.full_name || suppliedProfile.fullName || "").trim();
         const phone = String(legacyProfile?.phone || suppliedProfile.phone || "").trim();
