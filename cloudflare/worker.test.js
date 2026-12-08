@@ -998,11 +998,16 @@ test("Firebase auth status derives administrator MFA from the verified ID token 
 test("verified Firebase account can create a least-privilege D1 profile", async () => {
   const { env } = makeEnv();
   env.FIREBASE_PROJECT_ID = "vibewave-test";
+  env.SUPABASE_URL = "https://project.example.test";
+  env.SUPABASE_ANON_KEY = "test-anon-key";
   const { token, jwk } = await makeVerifiedFirebaseTestToken();
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async input => String(input).includes("securetoken@system.gserviceaccount.com")
-    ? new Response(JSON.stringify({ keys: [jwk] }), { status: 200 })
-    : new Response("unexpected URL", { status: 404 });
+  globalThis.fetch = async input => {
+    const url = String(input);
+    if (url.includes("securetoken@system.gserviceaccount.com")) return new Response(JSON.stringify({ keys: [jwk] }), { status: 200 });
+    if (url.includes("/rest/v1/rpc/vw_lookup_firebase_profile")) return new Response("null", { status: 200 });
+    return new Response("unexpected URL", { status: 404 });
+  };
   let created = null;
   const writes = [];
   env.DB.prepare = sql => ({
@@ -1084,9 +1089,16 @@ test("Firebase profile provisioning rejects unverified email before any D1 write
 test("Firebase profile provisioning links a verified legacy D1 email without duplicate profile details", async () => {
   const { env } = makeEnv();
   env.FIREBASE_PROJECT_ID = "vibewave-test";
+  env.SUPABASE_URL = "https://project.example.test";
+  env.SUPABASE_ANON_KEY = "test-anon-key";
   const { token, jwk } = await makeVerifiedFirebaseTestToken({ uid: "firebase-legacy-user", email: "legacy@example.test", kid: "firebase-provision-legacy" });
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () => new Response(JSON.stringify({ keys: [jwk] }), { status: 200 });
+  globalThis.fetch = async input => {
+    const url = String(input);
+    if (url.includes("securetoken@system.gserviceaccount.com")) return new Response(JSON.stringify({ keys: [jwk] }), { status: 200 });
+    if (url.includes("/rest/v1/rpc/vw_lookup_firebase_profile")) return new Response("null", { status: 200 });
+    return new Response("unexpected URL", { status: 404 });
+  };
   const existing = { id: "existing-d1-user", email: "legacy@example.test", username: "legacy_user", full_name: "Legacy User", account_status: "active", firebase_uid: null };
   const writes = [];
   env.DB.prepare = sql => ({
