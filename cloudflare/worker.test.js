@@ -1076,6 +1076,7 @@ test("Firebase provisioning preserves an existing Supabase UUID and profile deta
     gender: "Prefer not to say",
     is_verified: true,
     account_status: "active",
+    is_admin: true,
   };
   const { token, jwk } = await makeVerifiedFirebaseTestToken();
   const originalFetch = globalThis.fetch;
@@ -1125,6 +1126,7 @@ test("Firebase provisioning preserves an existing Supabase UUID and profile deta
     assert.equal(insertParams[0], legacyId);
     assert.equal(insertParams[5], "Nigeria");
     assert.equal(insertParams[6], "Port Harcourt");
+    assert.equal(insertParams[10], "admin");
   } finally {
     globalThis.fetch = originalFetch;
   }
