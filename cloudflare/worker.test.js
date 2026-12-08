@@ -1278,7 +1278,7 @@ test("creator dashboard returns profile and owner lists from D1", async () => {
     : new Response("unexpected URL", { status: 404 });
   const profile = { id: "profile-1", account_status: "active", is_verified: 1 };
   env.DB.prepare = sql => ({ bind: (...params) => ({
-    first: async () => sql.includes("FROM users WHERE id") ? profile : { followers: 3, following: 2, likes: 7 },
+    first: async () => sql.includes("WHERE email =") || sql.includes("WHERE id = ? AND firebase_uid") || sql.includes("FROM users WHERE id") ? profile : { followers: 3, following: 2, likes: 7 },
     all: async () => ({ results: sql.includes("FROM videos WHERE user_id") ? [{ id: "v1", media_key: "private.mp4", moderation_status: "pending" }] : [{ id: "v2", media_key: "approved.mp4", moderation_status: "approved" }] }),
     run: async () => ({ success: true }),
   }) });
@@ -1304,7 +1304,7 @@ test("report submission validates target and stores an open report", async () =>
     : new Response("unexpected URL", { status: 404 });
   const writes = [];
   env.DB.prepare = sql => ({ bind: (...params) => ({
-    first: async () => sql.includes("FROM users WHERE id") ? { id: "profile-1", account_status: "active" } : null,
+    first: async () => sql.includes("WHERE email =") || sql.includes("WHERE id = ? AND firebase_uid") || sql.includes("FROM users WHERE id") ? { id: "profile-1", account_status: "active" } : (sql.includes("FROM videos WHERE id") ? { id: "video-1" } : null),
     run: async () => { writes.push({ sql, params }); return { success: true, meta: { changes: 1 } }; },
     all: async () => ({ results: [] }),
   }) });
