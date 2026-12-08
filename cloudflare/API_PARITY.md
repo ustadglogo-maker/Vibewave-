@@ -42,7 +42,7 @@ All administrator routes require a verified Firebase ID token, fresh TOTP assura
 - GET /api/admin/reports
 - PATCH /api/admin/reports/:id
 - GET /api/admin/moderation/queue
-- POST /api/admin/moderation/:type/:id
+- POST /api/admin/moderation/:type/:id/decision
 
 ## Not yet complete
 
