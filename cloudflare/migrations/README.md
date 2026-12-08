@@ -12,6 +12,7 @@ The current SQL files are an early additive scaffold, not yet a faithful port of
 - `0004_control_plane_audit_alignment.sql`: adds source-aligned audit actor/IP metadata, settings updater references, and append-only audit triggers. It depends on the earlier draft feature tables.
 - `0005_auth_security_primitives.sql`: adds versioned password-hash metadata, revocable/session security fields, encrypted TOTP factor storage, hashed MFA/phone challenges and rate-limit indexes. It does not enable auth routes.
 - `0006_remove_duplicate_admin_feature_flags.sql`: removes an unused duplicate table from the preliminary scaffold; `platform_feature_flags` remains the source-equivalent table.
+- `0007_ai_moderation_admin_review.sql`: adds AI screening metadata to videos/comments so AI-passed content still remains pending until an administrator approves it.
 
 ## Why these are not ready
 
@@ -23,7 +24,7 @@ The current SQL files are an early additive scaffold, not yet a faithful port of
 
 1. Complete the inventory of columns, indexes, and foreign keys for every existing table; read-only table/column/index inspection is already recorded in `D1_BASELINE.md`.
 2. Design and review a migration baseline/reconciliation plan for the existing database; do not blindly mark unverified migrations as applied.
-3. Generate reviewed D1 migrations matching source fields, types, defaults, unique constraints, relationships and server-side authorization behavior.
+3. Generate reviewed D1 migrations matching source fields, types, defaults, unique constraints, relationships and server-side authorization behavior. The new AI moderation migration is a staging candidate and does not establish complete platform parity.
 4. Run the candidate chain (`0001` through `0004`) against a disposable local D1 database. The CI smoke test now does this and checks foreign-key integrity; it is a syntax/integrity gate, not proof of full source parity.
 5. Back up production D1 and verify a restore before applying any migration.
 6. Apply with Wrangler only after the above checks and explicit production approval.
