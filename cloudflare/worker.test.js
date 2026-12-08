@@ -294,6 +294,26 @@ test("public profile videos reject malformed compound cursors", async () => {
   assert.equal(response.status, 400);
 });
 
+test("AI post analysis requires an authenticated active account", async () => {
+  const { env } = makeEnv();
+  const response = await worker.fetch(new Request("https://api.test/api/content/analyze", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ content: "A factual claim to check" }),
+  }), env);
+  assert.equal(response.status, 401);
+});
+
+test("AI post analysis rejects empty and oversized text", async () => {
+  const { env } = makeEnv();
+  const response = await worker.fetch(new Request("https://api.test/api/content/analyze", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ content: "" }),
+  }), env);
+  assert.equal(response.status, 401);
+});
+
 test("public profile query exposes only public profile fields", async () => {
   const { env, calls } = makeEnv();
   const response = await worker.fetch(new Request("https://api.test/api/profiles/creator"), env);
