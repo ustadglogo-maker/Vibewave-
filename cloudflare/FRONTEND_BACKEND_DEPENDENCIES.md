@@ -11,7 +11,7 @@ This inventory was extracted from the current JavaScript/JSX files under `src/`.
 | Frontend use | Current Cloudflare route | Status |
 |---|---|---|
 | Public platform settings | `GET /api/public/settings` | Wired when `VITE_CLOUDFLARE_PUBLIC_READS=true` |
-| For You feed | `GET /api/feed?feed_mode=for_you` | Wired when the Cloudflare public-read flag is enabled |
+| For You feed | `GET /api/feed?feed_mode=for_you` | Wired when the Cloudflare public-read flag is enabled |\n| Following feed | `GET /api/feed?feed_mode=following` | Authenticated Worker read; Supabase fallback remains for accounts not yet copied into D1 |
 | Public video comments | `GET /api/videos/:videoId/comments` | Wired for comment reads |
 | Active radio stations | `GET /api/radio/stations` | Wired for station listing / next-station playback |
 | Public creator profile | `GET /api/profiles/:username` | Wired for shareable public profile pages when Cloudflare public reads are enabled; Supabase fallback remains during D1 rollout |
@@ -41,7 +41,7 @@ These 23 RPC names are still referenced by the frontend source. Only the read op
 | `vw_admin_user_action` | Supabase privileged write remains |
 | `vw_list_video_comments` | Cloudflare read adapter is wired; Supabase remains the fallback |
 | `vw_my_account_status` | Supabase account-status check remains |
-| `vw_public_feed` | Cloudflare For You read adapter is wired; Following feed remains Supabase |
+| `vw_public_feed` | Cloudflare For You and authenticated Following feed adapters are wired; Supabase fallback remains for accounts not yet copied into D1 |
 | `vw_public_platform_settings` | Cloudflare public settings adapter is wired |
 | `vw_submit_report` | Supabase write remains |
 | `vw_toggle_follow` | Cloudflare Worker write is wired with a temporary Supabase fallback for users not yet migrated into D1 |
