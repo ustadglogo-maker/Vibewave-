@@ -25,16 +25,9 @@ jobs:
       - name: Ensure the Linux Rollup binary is installed
         run: npm install --no-save --include=optional @rollup/rollup-linux-x64-gnu@$(node -p "require('./node_modules/rollup/package.json').version")
       - run: npm run build
-      - name: Install Firebase Functions dependencies
-        working-directory: functions
-        run: npm install --no-package-lock --ignore-scripts --no-audit --no-fund
-      - name: Validate Firebase Functions source
-        working-directory: functions
-        run: node --check index.js
-      - name: Build staging frontend with Cloudflare public reads enabled
+      - name: Build staging frontend with Firebase Auth and Cloudflare API
         run: npm run build
         env:
-          VITE_CLOUDFLARE_PUBLIC_READS: 'true'
           VITE_CLOUDFLARE_API_URL: 'https://vibewave-api-staging.chatza.workers.dev'
       - name: Upload Cloudflare-enabled staging frontend artifact
         uses: actions/upload-artifact@v5
