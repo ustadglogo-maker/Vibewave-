@@ -15,7 +15,7 @@ This inventory was extracted from the current JavaScript/JSX files under `src/`.
 | Public video comments | `GET /api/videos/:videoId/comments` | Wired for comment reads |
 | Active radio stations | `GET /api/radio/stations` | Wired for station listing / next-station playback |
 | Public creator profile | `GET /api/profiles/:username` | Wired for shareable public profile pages when Cloudflare public reads are enabled; Supabase fallback remains during D1 rollout |
-| Approved creator posts | `GET /api/profiles/:username/videos` | Wired for public profile post listing when Cloudflare public reads are enabled; Supabase fallback remains during D1 rollout |
+| Approved creator posts | `GET /api/profiles/:username/videos` | Wired for public profile post listing when Cloudflare public reads are enabled; Supabase fallback remains during D1 rollout |\n| Authenticated social state | `GET /api/me/social-state` | Wired for Cloudflare staging; uses Supabase fallback when the account has not yet been copied into D1 |\n| Video like toggle | `POST /api/videos/:videoId/like` | Authenticated Worker endpoint; frontend uses it when the D1 account row exists, with legacy Supabase fallback during data migration |\n| Creator follow toggle | `POST /api/users/:userId/follow` | Authenticated Worker endpoint; prevents self-follow and requires both accounts active in D1; legacy Supabase fallback during data migration |\n| Save / unsave video | `POST /api/videos/:videoId/save` | Authenticated Worker endpoint; only approved, non-hidden posts can be saved; legacy Supabase fallback during data migration |
 
 ## Supabase RPC dependencies still present
 
@@ -44,17 +44,17 @@ These 23 RPC names are still referenced by the frontend source. Only the read op
 | `vw_public_feed` | Cloudflare For You read adapter is wired; Following feed remains Supabase |
 | `vw_public_platform_settings` | Cloudflare public settings adapter is wired |
 | `vw_submit_report` | Supabase write remains |
-| `vw_toggle_follow` | Supabase write remains |
-| `vw_toggle_video_like` | Supabase write remains |
+| `vw_toggle_follow` | Cloudflare Worker write is wired with a temporary Supabase fallback for users not yet migrated into D1 |
+| `vw_toggle_video_like` | Cloudflare Worker write is wired with a temporary Supabase fallback for users not yet migrated into D1 |
 
 ## Direct Supabase table dependencies
 
 | Table / bucket | Current usage | Migration status |
 |---|---|---|
-| `follows` | Following state and creator relationship reads/writes | Supabase remains |
-| `likes` | Per-user liked state and like toggles | Supabase remains |
+| `follows` | Following state and creator relationship reads/writes | Cloudflare toggle + state endpoints are wired; Supabase fallback remains during D1 data migration |
+| `likes` | Per-user liked state and like toggles | Cloudflare toggle + state endpoints are wired; Supabase fallback remains during D1 data migration |
 | `radio_stations` | Active station listing fallback | Cloudflare station read adapter is wired |
-| `saved_videos` | Save / unsave videos | Supabase remains |
+| `saved_videos` | Save / unsave videos | Cloudflare toggle + state endpoints are wired; Supabase fallback remains during D1 data migration |
 | `users` | User/profile data and related account reads | Supabase remains |
 | `videos` | Video and creator data / feature operations | Supabase remains |
 | Storage bucket `vibewave-videos` | Private uploads and signed media URLs | Supabase Storage remains |
