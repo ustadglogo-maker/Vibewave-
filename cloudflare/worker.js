@@ -397,7 +397,7 @@ async function analyzePostContent(env, content) {
     const response = await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
       headers: { Authorization: "Bearer " + env.OPENAI_API_KEY, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "gpt-6.2-astra", tools: [{ type: "web_search", search_context_size: "medium" }], tool_choice: "required", include: ["web_search_call.action.sources"], input: prompt }),
+      body: JSON.stringify({ model: "gpt-4.1", tools: [{ type: "web_search", search_context_size: "medium" }], tool_choice: "required", include: ["web_search_call.action.sources"], input: prompt }),
     });
     if (!response.ok) throw new Error("AI analysis service returned " + response.status);
     const payload = await response.json();
