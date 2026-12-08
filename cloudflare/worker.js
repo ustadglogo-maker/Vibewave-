@@ -274,7 +274,8 @@ async function publicFeed(env, url, user = null) {
   if (user && !await requireActiveD1User(env, user.id)) return { error: "Active account required", status: 403 };
   const result = await env.DB.prepare(`
     SELECT v.id, v.caption, v.media_type, v.media_key, v.thumbnail_key,
-           v.view_count, v.created_at,
+           v.view_count, v.created_at, v.ai_generated_status, v.fact_check_status,
+           v.fact_check_reason, v.fact_check_sources,
            u.id AS creator_id, u.username, u.full_name, u.avatar_url,
            (SELECT COUNT(*) FROM likes l WHERE l.video_id = v.id) AS like_count,
            (SELECT COUNT(*) FROM comments c WHERE c.video_id = v.id AND c.moderation_status = 'approved') AS comment_count,
@@ -300,6 +301,10 @@ async function publicFeed(env, url, user = null) {
     view_count: v.view_count,
     like_count: v.like_count,
     comment_count: v.comment_count,
+    ai_generated_status: v.ai_generated_status || "not_checked",
+    fact_check_status: v.fact_check_status || "not_checked",
+    fact_check_reason: v.fact_check_reason || null,
+    fact_check_sources: (() => { try { return JSON.parse(v.fact_check_sources || "[]"); } catch { return []; } })(),
     liked_by_me: false,
     followed_by_me: Boolean(v.followed_by_me),
     creator_id: v.creator_id,
