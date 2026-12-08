@@ -494,8 +494,10 @@ async function createVideoComment(env, user, videoId, body, ctx) {
     )
     VALUES (?, ?, ?, ?, 'approved', 'Published immediately; automated safety screening runs in the background.', 'not_run', NULL, '[]')
   `).bind(id, videoId, user.id, text).run();
+  let screenStatus = "not_run";
   const screen = async () => {
     const ai = await runAiModeration(env, "comment", id, text);
+    screenStatus = ai.status;
     await env.DB.prepare(`
       UPDATE comments SET ai_moderation_status = ?, ai_moderation_reason = ?,
         ai_moderation_labels = ?, ai_moderated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
@@ -511,7 +513,7 @@ async function createVideoComment(env, user, videoId, body, ctx) {
   if (ctx?.waitUntil) ctx.waitUntil(screen().catch(() => {}));
   else await screen().catch(() => {});
   return {
-    comment: { id, video_id: videoId, body: text, moderation_status: "approved", ai_moderation_status: ctx?.waitUntil ? "not_run" : "screened" },
+    comment: { id, video_id: videoId, body: text, moderation_status: "approved", ai_moderation_status: ctx?.waitUntil ? "not_run" : screenStatus },
     published: true,
     status: 201,
   };
