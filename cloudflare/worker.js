@@ -784,6 +784,31 @@ async function uploadMediaAsset(env, user, request, url) {
   return { asset: { id, filename: originalName, content_type: contentType, size_bytes: length }, status: 201 };
 }
 
+
+async function publishMediaAssets(env, user, input) {
+  if (!user || user.account_status !== "active") return { error: "An active account is required", status: 403 };
+  const mediaAssetId = String(input.media_asset_id || "");
+  const thumbnailAssetId = input.thumbnail_asset_id ? String(input.thumbnail_asset_id) : null;
+  if (!/^[a-f0-9-]{36}$/i.test(mediaAssetId) || (thumbnailAssetId && !/^[a-f0-9-]{36}$/i.test(thumbnailAssetId))) {
+    return { error: "Invalid uploaded media reference.", status: 400 };
+  }
+  const caption = typeof input.caption === "string" ? input.caption.trim().slice(0, 2200) : "";
+  const title = typeof input.title === "string" ? input.title.trim().slice(0, 120) : "";
+  const media = await env.DB.prepare("SELECT id, object_key, content_type FROM media_assets WHERE id = ? AND user_id = ? LIMIT 1").bind(mediaAssetId, user.id).first();
+  if (!media) return { error: "Uploaded media not found for this account.", status: 404 };
+  let thumbnail = null;
+  if (thumbnailAssetId) {
+    thumbnail = await env.DB.prepare("SELECT id, object_key, content_type FROM media_assets WHERE id = ? AND user_id = ? LIMIT 1").bind(thumbnailAssetId, user.id).first();
+    if (!thumbnail || !thumbnail.content_type.startsWith("image/")) return { error: "Video thumbnail is invalid.", status: 400 };
+  }
+  const isImage = media.content_type.startsWith("image/");
+  if (!isImage && !media.content_type.startsWith("video/")) return { error: "Only image and video files can be published as posts.", status: 415 };
+  const id = crypto.randomUUID();
+  await env.DB.prepare("INSERT INTO videos (id, user_id, media_key, media_type, thumbnail_key, caption, title, moderation_status, shadow_hidden) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0)")
+    .bind(id, user.id, media.object_key, isImage ? "image" : "video", thumbnail?.object_key || null, caption, title || caption || "VibeWave post").run();
+  return { video: { id, title: title || caption || "VibeWave post", caption, media_type: isImage ? "image" : "video", moderation_status: "pending" }, message: "Your post has been uploaded and sent for review." };
+}
+
 async function getOwnedMediaAsset(env, user, assetId, request) {
   if (!user || user.account_status !== "active") return { error: "Authentication required", status: 401 };
   if (!/^[a-f0-9-]{36}$/i.test(assetId)) return { error: "Invalid media id", status: 400 };
@@ -819,6 +844,8 @@ async function deleteOwnedMediaAsset(env, user, assetId) {
   if (!user || user.account_status !== "active") return { error: "Authentication required", status: 401 };
   const asset = await env.DB.prepare("SELECT object_key FROM media_assets WHERE id = ? AND user_id = ? LIMIT 1").bind(assetId, user.id).first();
   if (!asset) return { error: "Media not found", status: 404 };
+  const linked = await env.DB.prepare("SELECT id FROM videos WHERE media_key = ? OR thumbnail_key = ? LIMIT 1").bind(asset.object_key, asset.object_key).first();
+  if (linked) return { error: "This file is attached to a post. Delete the post first.", status: 409 };
   await env.MEDIA.delete(asset.object_key);
   await env.DB.prepare("DELETE FROM media_assets WHERE id = ? AND user_id = ?").bind(assetId, user.id).run();
   return { deleted: true };
@@ -1013,6 +1040,19 @@ export default {
       if (profileMatch && request.method === "GET") {
         const result = await publicProfile(env, profileMatch[1]);
         return json(result, result.status || 200, origin);
+      }
+      if (url.pathname === "/api/media/publish" && request.method === "POST") {
+        if (!isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required." }, 403, origin);
+        const user = await authenticatedUser(request, env);
+        if (!user) return json({ error: "Sign in to publish a post." }, 401, origin);
+        let input;
+        try {
+          const raw = await request.text();
+          if (raw.length > 8192) return json({ error: "Request is too large." }, 413, origin);
+          input = JSON.parse(raw || "{}");
+        } catch { return json({ error: "Invalid JSON request." }, 400, origin); }
+        const result = await publishMediaAssets(env, user, input);
+        return json(result, result.status || 201, origin);
       }
       if (url.pathname === "/api/media/upload" && request.method === "POST") {
         if (!isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required." }, 403, origin);
