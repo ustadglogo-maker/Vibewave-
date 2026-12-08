@@ -224,6 +224,53 @@ export const cloudflareApi = {
     body: JSON.stringify(profile || {}),
   }),
   getMyNotifications: ({ accessToken }) => request("/api/me/notifications", { headers: accessToken ? { Authorization: "Bearer " + accessToken } : {} }),
+
+  getAdminDashboard: ({ accessToken }) => request("/api/admin/dashboard", {
+    headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
+  }),
+  getAdminUsers: ({ search = "", status = "All", limit = 250, accessToken }) => {
+    const params = new URLSearchParams({ search, status, limit: String(limit) });
+    return request("/api/admin/users?" + params.toString(), {
+      headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
+    });
+  },
+  adminUserAction: ({ userId, action, reason, accessToken }) => request("/api/admin/users/" + encodeURIComponent(userId) + "/actions", {
+    method: "POST",
+    headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
+    body: JSON.stringify({ action, reason }),
+  }),
+  getAdminFeatureFlags: ({ accessToken }) => request("/api/admin/feature-flags", {
+    headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
+  }),
+  setAdminFeatureFlag: ({ featureKey, enabled, countryCodes, startsAt, endsAt, reason, accessToken }) => request("/api/admin/feature-flags/" + encodeURIComponent(featureKey), {
+    method: "PUT",
+    headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
+    body: JSON.stringify({ enabled, country_codes: countryCodes, starts_at: startsAt, ends_at: endsAt, reason }),
+  }),
+  getAdminSettings: ({ accessToken }) => request("/api/admin/settings", {
+    headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
+  }),
+  saveAdminSetting: ({ settingKey, settingValue, expectedVersion, reason, accessToken }) => request("/api/admin/settings/" + encodeURIComponent(settingKey), {
+    method: "PUT",
+    headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
+    body: JSON.stringify({ setting_value: settingValue, expected_version: expectedVersion, reason }),
+  }),
+  getAdminStations: ({ accessToken }) => request("/api/admin/radio/stations", {
+    headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
+  }),
+  saveAdminStation: ({ station, accessToken }) => request("/api/admin/radio/stations", {
+    method: station?.id ? "PUT" : "POST",
+    headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
+    body: JSON.stringify({ station_id: station?.id || null, name: station?.name, country: station?.country, stream_url: station?.stream_url, tier: station?.tier, is_active: station?.is_active === true, reason: station?.reason }),
+  }),
+  getAdminReports: ({ status = "open", accessToken }) => request("/api/admin/reports?status=" + encodeURIComponent(status), {
+    headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
+  }),
+  resolveAdminReport: ({ reportId, decision, reason, accessToken }) => request("/api/admin/reports/" + encodeURIComponent(reportId), {
+    method: "PATCH",
+    headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
+    body: JSON.stringify({ decision, reason }),
+  }),
   getAdminModerationQueue: ({ accessToken }) => request("/api/admin/moderation/queue", {
     headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
   }),
