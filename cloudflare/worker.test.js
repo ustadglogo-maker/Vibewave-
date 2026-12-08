@@ -563,6 +563,30 @@ test("public R2 media supports HTTP byte-range requests for video seeking", asyn
   assert.equal(await response.text(), "2345");
 });
 
+
+test("R2 multipart upload lifecycle routes require an authenticated session", async () => {
+  const { env } = makeEnv();
+  const origin = "https://cloudflare-migration.vibewave-staging.pages.dev";
+  const sessionId = "11111111-1111-4111-8111-111111111111";
+  const start = await worker.fetch(new Request("https://api.test/api/media/multipart/start", {
+    method: "POST", headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({ filename: "clip.mp4", content_type: "video/mp4", size_bytes: 9000000, expected_parts: 2 }),
+  }), env);
+  assert.equal(start.status, 401);
+  const part = await worker.fetch(new Request("https://api.test/api/media/multipart/" + sessionId + "/parts/1", {
+    method: "PUT", headers: { "Content-Type": "application/octet-stream", "Content-Length": "8388608" }, body: new Uint8Array(8),
+  }), env);
+  assert.equal(part.status, 401);
+  const complete = await worker.fetch(new Request("https://api.test/api/media/multipart/" + sessionId + "/complete", {
+    method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: "{}",
+  }), env);
+  assert.equal(complete.status, 401);
+  const abort = await worker.fetch(new Request("https://api.test/api/media/multipart/" + sessionId, {
+    method: "DELETE", headers: { Origin: origin },
+  }), env);
+  assert.equal(abort.status, 401);
+});
+
 test("public settings expose only the documented public allowlist", async () => {
   const { env, calls } = makeEnv({ rows: [
     { setting_key: "brand", setting_value: "public-brand" },
