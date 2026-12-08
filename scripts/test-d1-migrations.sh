@@ -25,7 +25,7 @@ assert_sql() {
 }
 
 echo "Checking migration history, foreign-key integrity and expected migration artifacts..."
-assert_sql "SELECT CASE WHEN (SELECT COUNT(*) FROM d1_migrations) = 12 THEN 'MIGRATION_HISTORY_OK' ELSE 'MIGRATION_HISTORY_FAIL' END AS result;" "MIGRATION_HISTORY_OK"
+assert_sql "SELECT CASE WHEN (SELECT COUNT(*) FROM d1_migrations) = 13 THEN 'MIGRATION_HISTORY_OK' ELSE 'MIGRATION_HISTORY_FAIL' END AS result;" "MIGRATION_HISTORY_OK"
 assert_sql "SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM pragma_foreign_key_check) THEN 'FK_CHECK_OK' ELSE 'FK_CHECK_FAIL' END AS result;" "FK_CHECK_OK"
 assert_sql "SELECT CASE WHEN (SELECT COUNT(*) FROM pragma_table_info('admin_action_audit') WHERE name IN ('actor_type','ip_address')) = 2 THEN 'AUDIT_COLUMNS_OK' ELSE 'AUDIT_COLUMNS_FAIL' END AS result;" "AUDIT_COLUMNS_OK"
 assert_sql "SELECT CASE WHEN (SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name IN ('admin_action_audit_no_update','admin_action_audit_no_delete')) = 2 THEN 'AUDIT_TRIGGERS_OK' ELSE 'AUDIT_TRIGGERS_FAIL' END AS result;" "AUDIT_TRIGGERS_OK"
@@ -38,6 +38,7 @@ assert_sql "SELECT CASE WHEN (SELECT COUNT(*) FROM sqlite_master WHERE type='tab
 assert_sql "SELECT CASE WHEN (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='media_assets') = 1 THEN 'R2_MEDIA_TABLE_OK' ELSE 'R2_MEDIA_TABLE_FAIL' END AS result;" "R2_MEDIA_TABLE_OK"
 assert_sql "SELECT CASE WHEN (SELECT COUNT(*) FROM pragma_table_info('users') WHERE name='firebase_uid') = 1 AND (SELECT COUNT(*) FROM pragma_table_info('videos') WHERE name='title') = 1 THEN 'FIREBASE_MEDIA_COLUMNS_OK' ELSE 'FIREBASE_MEDIA_COLUMNS_FAIL' END AS result;" "FIREBASE_MEDIA_COLUMNS_OK"
 assert_sql "SELECT CASE WHEN (SELECT COUNT(*) FROM pragma_table_info('users') WHERE name IN ('website_url','app_url')) = 2 AND (SELECT COUNT(*) FROM pragma_table_info('videos') WHERE name IN ('ai_generated_status','fact_check_status','fact_check_reason','fact_check_sources','ai_content_checked_at')) = 5 THEN 'AI_CONTENT_LABEL_COLUMNS_OK' ELSE 'AI_CONTENT_LABEL_COLUMNS_FAIL' END AS result;" "AI_CONTENT_LABEL_COLUMNS_OK"
+assert_sql "SELECT CASE WHEN (SELECT COUNT(*) FROM pragma_table_info('users') WHERE name='presence_visibility') = 1 THEN 'PROFILE_PRESENCE_VISIBILITY_OK' ELSE 'PROFILE_PRESENCE_VISIBILITY_FAIL' END AS result;" "PROFILE_PRESENCE_VISIBILITY_OK"
 
 wrangler_local d1 execute vibewave-staging --command "INSERT INTO admin_action_audit (id, action) VALUES ('migration-test-audit', 'migration_test');"
 if wrangler_local d1 execute vibewave-staging --command "UPDATE admin_action_audit SET action='tampered' WHERE id='migration-test-audit';" >/dev/null 2>&1; then
