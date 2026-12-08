@@ -1,6 +1,6 @@
 # Cloudflare authentication migration plan
 
-Status: design and parity review only. No authentication endpoints are enabled by this document.
+Status: Firebase migration is partially implemented on the staging branch. Firebase Web SDK configuration, Firebase ID-token verification, and the `/api/auth/provision` profile-linking endpoint exist. The browser's primary sign-up/sign-in, email verification, password recovery, session listeners, and administrator MFA still use Supabase Auth. This is not a completed cutover; production authentication has not been changed.
 
 ## Existing behavior to preserve
 
@@ -16,6 +16,34 @@ The current browser client uses Supabase Auth with:
 - Sign-out and current-session lookup.
 
 The frontend also relies on Supabase session state and auth-state subscriptions. A replacement must preserve these semantics or update every dependent call site together.
+
+
+## Firebase migration audit — 2026-12-08
+
+Confirmed in the staging source:
+- `src/lib/firebase.js` initializes Firebase Auth for project `vibewave-b97c1`.
+- `cloudflare/worker.js` verifies Firebase ID-token signatures against Google's Secure Token JWKS, checks issuer/audience/expiry and requires `email_verified === true`.
+- `/api/auth/provision` can link a verified Firebase identity to an existing D1 user by email or create a D1 profile while preserving existing user IDs.
+- Cloudflare API bearer authentication currently accepts Firebase tokens first, but still falls back to Supabase access tokens.
+
+Cutover blockers found:
+- `src/lib/auth.js` still implements all primary email/password, email verification, password reset and session operations with Supabase Auth.
+- `src/App.jsx` directly calls `supabase.auth` in session restoration, account-state checks, notification/social/media flows, auth routing, and administrator MFA. Replacing only `auth.js` would leave these call sites using Supabase.
+- The current registration UI expects a six-digit email OTP. Firebase's standard email verification is action-link based, so the verification UI and deep-link handler must be migrated together; a six-digit code must not be fabricated or claimed.
+- Administrator authorization currently reads Supabase `app_metadata.role` and requires Supabase AAL2. Firebase custom claims and Firebase TOTP MFA/Identity Platform support have not been configured or verified. Admin access must remain fail-closed until that parity exists.
+- Phone OTP is currently implemented through a Supabase Edge Function. It has no verified Firebase replacement yet.
+- Some app data reads and writes still use Supabase RPC/table APIs. Those are database dependencies, not authentication, and must be kept separate from the auth cutover.
+
+Required next implementation sequence:
+1. Add a Firebase-backed auth adapter for email/password, persistent auth-state restoration, sign-out, email action-link verification/resend, password reset, and current-user/token access.
+2. Update every direct `supabase.auth` call in the frontend to use that adapter; retain Supabase database calls only where still needed for app data.
+3. Provision/link the D1 profile only after Firebase reports the email as verified. Preserve existing D1 user IDs and reject conflicting Firebase UID links.
+4. Configure and test Firebase Identity Platform TOTP MFA and server-assigned admin custom claims before enabling admin routes. Do not trust client-provided role metadata.
+5. Replace or explicitly retire the Supabase phone-OTP flow.
+6. Add tests for new registration, existing-account linking, duplicate/conflicting identities, verification links, reset links, persistent sessions, logout, suspended users, token expiry/revocation, admin claims and MFA.
+7. Only after the staging suite passes, remove Supabase JWT fallback from Worker bearer authentication and deploy the frontend/Worker together. Do not delete Supabase database resources as part of removing Supabase Auth.
+
+No production auth cutover or user-data deletion has been performed.
 
 ## Security requirements for the Cloudflare implementation
 
