@@ -300,7 +300,7 @@ test("public profile query exposes only public profile fields", async () => {
   assert.equal(response.status, 200);
   const profileSql = calls.find((sql) => sql.includes("FROM users"));
   assert.ok(profileSql);
-  assert.match(profileSql, /username, full_name, avatar_url, cover_url, bio, is_verified/);
+  assert.match(profileSql, /username, full_name, avatar_url, cover_url, bio, website_url, app_url, is_verified/);
   assert.doesNotMatch(profileSql, /email|phone|date_of_birth|password_hash/);
 });
 
