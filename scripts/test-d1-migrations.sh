@@ -25,7 +25,7 @@ assert_sql() {
 }
 
 echo "Checking migration history, foreign-key integrity and expected migration artifacts..."
-assert_sql "SELECT CASE WHEN (SELECT COUNT(*) FROM d1_migrations) = 7 THEN 'MIGRATION_HISTORY_OK' ELSE 'MIGRATION_HISTORY_FAIL' END AS result;" "MIGRATION_HISTORY_OK"
+assert_sql "SELECT CASE WHEN (SELECT COUNT(*) FROM d1_migrations) = 8 THEN 'MIGRATION_HISTORY_OK' ELSE 'MIGRATION_HISTORY_FAIL' END AS result;" "MIGRATION_HISTORY_OK"
 assert_sql "SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM pragma_foreign_key_check) THEN 'FK_CHECK_OK' ELSE 'FK_CHECK_FAIL' END AS result;" "FK_CHECK_OK"
 assert_sql "SELECT CASE WHEN (SELECT COUNT(*) FROM pragma_table_info('admin_action_audit') WHERE name IN ('actor_type','ip_address')) = 2 THEN 'AUDIT_COLUMNS_OK' ELSE 'AUDIT_COLUMNS_FAIL' END AS result;" "AUDIT_COLUMNS_OK"
 assert_sql "SELECT CASE WHEN (SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name IN ('admin_action_audit_no_update','admin_action_audit_no_delete')) = 2 THEN 'AUDIT_TRIGGERS_OK' ELSE 'AUDIT_TRIGGERS_FAIL' END AS result;" "AUDIT_TRIGGERS_OK"
