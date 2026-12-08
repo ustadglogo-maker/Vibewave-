@@ -1022,10 +1022,6 @@ export default {
         const city = typeof profile.city === "string" ? profile.city.trim() : "";
         const dateOfBirth = typeof profile.dateOfBirth === "string" ? profile.dateOfBirth.trim() : "";
         const gender = typeof profile.gender === "string" ? profile.gender.trim() : "";
-        if (!/^[a-z0-9_]{3,24}$/.test(username)) return json({ error: "Choose a username using 3–24 letters, numbers or underscores." }, 400, origin);
-        if (!fullName || fullName.length > 100 || phone.length > 32 || country.length > 80 || city.length > 100 || dateOfBirth.length > 10 || gender.length > 40) {
-          return json({ error: "Check your profile details and try again." }, 400, origin);
-        }
         try {
           let user = await env.DB.prepare("SELECT id, email, username, full_name, account_status, firebase_uid FROM users WHERE email = ? COLLATE NOCASE LIMIT 1").bind(claims.email).first();
           if (user) {
@@ -1037,6 +1033,10 @@ export default {
             user = await env.DB.prepare("SELECT id, email, username, full_name, account_status, firebase_uid FROM users WHERE id = ? AND firebase_uid = ? LIMIT 1").bind(user.id, claims.uid).first();
             if (!user) return json({ error: "This account could not be securely linked. Contact support." }, 409, origin);
           } else {
+            if (!/^[a-z0-9_]{3,24}$/.test(username)) return json({ error: "Choose a username using 3–24 letters, numbers or underscores." }, 400, origin);
+            if (!fullName || fullName.length > 100 || phone.length > 32 || country.length > 80 || city.length > 100 || dateOfBirth.length > 10 || gender.length > 40) {
+              return json({ error: "Check your profile details and try again." }, 400, origin);
+            }
             const id = crypto.randomUUID();
             await env.DB.prepare("INSERT INTO users (id, email, username, full_name, phone, country, city, date_of_birth, gender, firebase_uid, is_verified) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)")
               .bind(id, claims.email, username, fullName, phone || null, country || null, city || null, dateOfBirth || null, gender || null, claims.uid).run();
