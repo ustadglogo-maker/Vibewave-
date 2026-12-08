@@ -471,6 +471,82 @@ test("public media requires the video creator account to be active", async () =>
 });
 
 
+test("Cloudflare comment creation requires authentication", async () => {
+  const { env } = makeEnv();
+  const response = await worker.fetch(new Request("https://api.test/api/videos/video-1/comments", {
+    method: "POST",
+    headers: { Origin: "https://cloudflare-migration.vibewave-staging.pages.dev", "Content-Type": "application/json" },
+    body: JSON.stringify({ body: "Hello VibeWave" }),
+  }), env);
+  assert.equal(response.status, 401);
+});
+
+test("Cloudflare comment creation validates text and trusted origin", async () => {
+  const { env } = makeEnv();
+  const badOrigin = await worker.fetch(new Request("https://api.test/api/videos/video-1/comments", {
+    method: "POST", headers: { Origin: "https://evil.example", "Content-Type": "application/json" },
+    body: JSON.stringify({ body: "Hello" }),
+  }), env);
+  assert.equal(badOrigin.status, 403);
+});
+
+test("Cloudflare comment creation stores new comments as pending for moderation", async () => {
+  const { env } = makeEnv();
+  const writes = [];
+  env.DB.prepare = (sql) => ({
+    bind: (...params) => ({
+      first: async () => {
+        if (sql.includes("FROM auth_sessions")) return { id: "viewer-1", username: "viewer", account_status: "active", mfa_level: 1 };
+        if (sql.includes("SELECT id FROM users WHERE id = ? AND account_status")) return { id: "viewer-1" };
+        if (sql.includes("SELECT v.id FROM videos v")) return { id: "video-1" };
+        return null;
+      },
+      run: async () => { writes.push({ sql, params }); return { success: true }; },
+    }),
+  });
+  const response = await worker.fetch(new Request("https://api.test/api/videos/video-1/comments", {
+    method: "POST",
+    headers: {
+      Origin: "https://cloudflare-migration.vibewave-staging.pages.dev",
+      Cookie: "vw_session=abcdefghijklmnopqrstuvwxyz1234567890ABCDEFG",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ body: "  Hello VibeWave  " }),
+  }), env);
+  assert.equal(response.status, 201);
+  const body = await response.json();
+  assert.equal(body.comment.body, "Hello VibeWave");
+  assert.equal(body.comment.moderation_status, "pending");
+  const insert = writes.find((entry) => entry.sql.includes("INSERT INTO comments"));
+  assert.ok(insert);
+  assert.equal(insert.params[1], "video-1");
+  assert.equal(insert.params[2], "viewer-1");
+  assert.equal(insert.params[3], "Hello VibeWave");
+});
+
+test("Cloudflare comment creation rejects empty or oversized comments", async () => {
+  const { env } = makeEnv();
+  env.DB.prepare = (sql) => ({
+    bind: (...params) => ({
+      first: async () => sql.includes("FROM auth_sessions")
+        ? { id: "viewer-1", username: "viewer", account_status: "active", mfa_level: 1 }
+        : sql.includes("SELECT id FROM users WHERE id = ? AND account_status") ? { id: "viewer-1" } : null,
+      run: async () => ({ success: true }),
+    }),
+  });
+  const send = body => worker.fetch(new Request("https://api.test/api/videos/video-1/comments", {
+    method: "POST",
+    headers: {
+      Origin: "https://cloudflare-migration.vibewave-staging.pages.dev",
+      Cookie: "vw_session=abcdefghijklmnopqrstuvwxyz1234567890ABCDEFG",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ body }),
+  }), env);
+  assert.equal((await send("   ")).status, 400);
+  assert.equal((await send("x".repeat(1001))).status, 400);
+});
+
 test("Cloudflare like endpoint requires authentication", async () => {
   const { env } = makeEnv();
   const response = await worker.fetch(new Request("https://api.test/api/videos/video-1/like", { method: "POST" }), env);
