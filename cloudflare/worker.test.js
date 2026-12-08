@@ -553,6 +553,12 @@ test("admin moderation queue requires MFA level 2 and a D1 admin role", async ()
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response(JSON.stringify({}), { status: 401 });
   env.DB.prepare = (sql) => ({
+    all: async () => ({ results: [] }),
+    first: async () => {
+      if (sql.includes("FROM auth_sessions")) return { id: "admin-1", username: "owner", account_status: "active", mfa_level: 2 };
+      if (sql.includes("role = 'admin'")) return { id: "admin-1" };
+      return null;
+    },
     bind: (...params) => ({
       first: async () => {
         if (sql.includes("FROM auth_sessions")) return { id: "admin-1", username: "owner", account_status: "active", mfa_level: 2 };
