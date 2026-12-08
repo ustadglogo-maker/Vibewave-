@@ -25,7 +25,7 @@ assert_sql() {
 }
 
 echo "Checking migration history, foreign-key integrity and expected migration artifacts..."
-assert_sql "SELECT CASE WHEN (SELECT COUNT(*) FROM d1_migrations) = 6 THEN 'MIGRATION_HISTORY_OK' ELSE 'MIGRATION_HISTORY_FAIL' END AS result;" "MIGRATION_HISTORY_OK"
+assert_sql "SELECT CASE WHEN (SELECT COUNT(*) FROM d1_migrations) = 7 THEN 'MIGRATION_HISTORY_OK' ELSE 'MIGRATION_HISTORY_FAIL' END AS result;" "MIGRATION_HISTORY_OK"
 assert_sql "SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM pragma_foreign_key_check) THEN 'FK_CHECK_OK' ELSE 'FK_CHECK_FAIL' END AS result;" "FK_CHECK_OK"
 assert_sql "SELECT CASE WHEN (SELECT COUNT(*) FROM pragma_table_info('admin_action_audit') WHERE name IN ('actor_type','ip_address')) = 2 THEN 'AUDIT_COLUMNS_OK' ELSE 'AUDIT_COLUMNS_FAIL' END AS result;" "AUDIT_COLUMNS_OK"
 assert_sql "SELECT CASE WHEN (SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name IN ('admin_action_audit_no_update','admin_action_audit_no_delete')) = 2 THEN 'AUDIT_TRIGGERS_OK' ELSE 'AUDIT_TRIGGERS_FAIL' END AS result;" "AUDIT_TRIGGERS_OK"
@@ -33,6 +33,7 @@ assert_sql "SELECT CASE WHEN (SELECT COUNT(*) FROM pragma_table_info('platform_s
 assert_sql "SELECT CASE WHEN (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('mfa_factors','mfa_challenges','phone_otp_challenges')) = 3 THEN 'AUTH_TABLES_OK' ELSE 'AUTH_TABLES_FAIL' END AS result;" "AUTH_TABLES_OK"
 assert_sql "SELECT CASE WHEN (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='admin_feature_flags') = 0 THEN 'DUPLICATE_FLAGS_REMOVED_OK' ELSE 'DUPLICATE_FLAGS_REMOVED_FAIL' END AS result;" "DUPLICATE_FLAGS_REMOVED_OK"
 assert_sql "SELECT CASE WHEN (SELECT COUNT(*) FROM pragma_table_info('auth_sessions') WHERE name IN ('revoked_at','replaced_by','mfa_level','csrf_token_hash')) = 4 THEN 'SESSION_SECURITY_COLUMNS_OK' ELSE 'SESSION_SECURITY_COLUMNS_FAIL' END AS result;" "SESSION_SECURITY_COLUMNS_OK"
+assert_sql "SELECT CASE WHEN (SELECT COUNT(*) FROM pragma_table_info('comments') WHERE name IN ('ai_moderation_status','ai_moderation_reason','ai_moderation_labels','ai_moderated_at')) = 4 AND (SELECT COUNT(*) FROM pragma_table_info('videos') WHERE name IN ('ai_moderation_status','ai_moderation_reason','ai_moderation_labels','ai_moderated_at')) = 4 THEN 'AI_MODERATION_COLUMNS_OK' ELSE 'AI_MODERATION_COLUMNS_FAIL' END AS result;" "AI_MODERATION_COLUMNS_OK"
 
 wrangler_local d1 execute vibewave-staging --command "INSERT INTO admin_action_audit (id, action) VALUES ('migration-test-audit', 'migration_test');"
 if wrangler_local d1 execute vibewave-staging --command "UPDATE admin_action_audit SET action='tampered' WHERE id='migration-test-audit';" >/dev/null 2>&1; then
