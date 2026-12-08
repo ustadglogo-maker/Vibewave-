@@ -132,7 +132,7 @@ async function verifySupabaseAccessToken(token, env) {
 }
 
 
-async function verifyFirebaseIdToken(token, env) {
+async function verifyFirebaseClaims(token, env) {
   const projectId = env.FIREBASE_PROJECT_ID || "vibewave-b97c1";
   const parts = token.split(".");
   if (parts.length !== 3) return null;
@@ -155,11 +155,18 @@ async function verifyFirebaseIdToken(token, env) {
     const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
     const verified = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, decodeBase64Url(parts[2]), new TextEncoder().encode(parts[0] + "." + parts[1]));
     if (!verified) return null;
-    const email = String(claims.email).trim().toLowerCase();
-    const profile = await env.DB.prepare("SELECT id, username, full_name, account_status FROM users WHERE email = ? COLLATE NOCASE LIMIT 1").bind(email).first();
+    return { uid: claims.sub, email: String(claims.email).trim().toLowerCase(), email_verified: true };
+  } catch { return null; }
+}
+
+async function verifyFirebaseIdToken(token, env) {
+  const claims = await verifyFirebaseClaims(token, env);
+  if (!claims) return null;
+  try {
+    const profile = await env.DB.prepare("SELECT id, username, full_name, account_status FROM users WHERE email = ? COLLATE NOCASE LIMIT 1").bind(claims.email).first();
     if (!profile || profile.account_status !== "active") return null;
-    await env.DB.prepare("UPDATE users SET firebase_uid = COALESCE(firebase_uid, ?) WHERE id = ? AND (firebase_uid IS NULL OR firebase_uid = ?)").bind(claims.sub, profile.id, claims.sub).run();
-    const linked = await env.DB.prepare("SELECT id, username, full_name, account_status FROM users WHERE id = ? AND firebase_uid = ? LIMIT 1").bind(profile.id, claims.sub).first();
+    await env.DB.prepare("UPDATE users SET firebase_uid = COALESCE(firebase_uid, ?) WHERE id = ? AND (firebase_uid IS NULL OR firebase_uid = ?)").bind(claims.uid, profile.id, claims.uid).run();
+    const linked = await env.DB.prepare("SELECT id, username, full_name, account_status FROM users WHERE id = ? AND firebase_uid = ? LIMIT 1").bind(profile.id, claims.uid).first();
     if (!linked || linked.account_status !== "active") return null;
     return { ...linked, mfa_level: 1, auth_provider: "firebase" };
   } catch { return null; }
@@ -992,6 +999,56 @@ export default {
             payments: { configured: Boolean(env.PAYSTACK_SECRET_KEY || env.STRIPE_SECRET_KEY) },
           },
         }, 200, origin);
+      }
+      if (url.pathname === "/api/auth/provision" && request.method === "POST") {
+        if (!isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required." }, 403, origin);
+        const bearer = (request.headers.get("Authorization") || "").match(/^Bearer\\s+(.+)$/i)?.[1];
+        if (!bearer) return json({ error: "A verified Firebase sign-in is required." }, 401, origin);
+        const claims = await verifyFirebaseClaims(bearer, env);
+        if (!claims) return json({ error: "Verify your email address and sign in again before creating your VibeWave profile." }, 401, origin);
+        let input;
+        try {
+          const raw = await request.text();
+          if (raw.length > 8192) return json({ error: "Request is too large." }, 413, origin);
+          input = JSON.parse(raw || "{}");
+        } catch {
+          return json({ error: "Invalid JSON request." }, 400, origin);
+        }
+        const profile = input && typeof input.profile === "object" && input.profile !== null ? input.profile : {};
+        const username = typeof profile.username === "string" ? profile.username.trim().toLowerCase() : "";
+        const fullName = typeof profile.fullName === "string" ? profile.fullName.trim() : "";
+        const phone = typeof profile.phone === "string" ? profile.phone.trim() : "";
+        const country = typeof profile.country === "string" ? profile.country.trim() : "";
+        const city = typeof profile.city === "string" ? profile.city.trim() : "";
+        const dateOfBirth = typeof profile.dateOfBirth === "string" ? profile.dateOfBirth.trim() : "";
+        const gender = typeof profile.gender === "string" ? profile.gender.trim() : "";
+        if (!/^[a-z0-9_]{3,24}$/.test(username)) return json({ error: "Choose a username using 3–24 letters, numbers or underscores." }, 400, origin);
+        if (!fullName || fullName.length > 100 || phone.length > 32 || country.length > 80 || city.length > 100 || dateOfBirth.length > 10 || gender.length > 40) {
+          return json({ error: "Check your profile details and try again." }, 400, origin);
+        }
+        try {
+          let user = await env.DB.prepare("SELECT id, email, username, full_name, account_status, firebase_uid FROM users WHERE email = ? COLLATE NOCASE LIMIT 1").bind(claims.email).first();
+          if (user) {
+            if (user.account_status !== "active") return json({ error: "This account is not active. Contact VibeWave support." }, 403, origin);
+            if (user.firebase_uid && user.firebase_uid !== claims.uid) return json({ error: "This email is already linked to another sign-in identity. Contact support." }, 409, origin);
+            if (!user.firebase_uid) {
+              await env.DB.prepare("UPDATE users SET firebase_uid = ?, is_verified = 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ? AND firebase_uid IS NULL").bind(claims.uid, user.id).run();
+            }
+            user = await env.DB.prepare("SELECT id, email, username, full_name, account_status, firebase_uid FROM users WHERE id = ? AND firebase_uid = ? LIMIT 1").bind(user.id, claims.uid).first();
+            if (!user) return json({ error: "This account could not be securely linked. Contact support." }, 409, origin);
+          } else {
+            const id = crypto.randomUUID();
+            await env.DB.prepare("INSERT INTO users (id, email, username, full_name, phone, country, city, date_of_birth, gender, firebase_uid, is_verified) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)")
+              .bind(id, claims.email, username, fullName, phone || null, country || null, city || null, dateOfBirth || null, gender || null, claims.uid).run();
+            user = await env.DB.prepare("SELECT id, email, username, full_name, account_status, firebase_uid FROM users WHERE id = ? LIMIT 1").bind(id).first();
+          }
+          if (!user || user.account_status !== "active") return json({ error: "Your VibeWave profile could not be activated." }, 409, origin);
+          return json({ user: { id: user.id, email: user.email, username: user.username, full_name: user.full_name, account_status: user.account_status, is_verified: true } }, 200, origin);
+        } catch (error) {
+          const message = String(error?.message || "");
+          if (/UNIQUE constraint failed: users\\.(username|email)/i.test(message)) return json({ error: "That username or email is already in use. Sign in or choose another username." }, 409, origin);
+          throw error;
+        }
       }
       if (url.pathname === "/api/livekit/token" && request.method === "POST") {
         if (!isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required." }, 403, origin);
