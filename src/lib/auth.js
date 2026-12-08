@@ -100,15 +100,24 @@ async function provisionVerifiedUser(user) {
   })
   if (error) throw new Error('Your Firebase account is verified, but the existing VibeWave data profile could not be linked. ' + error.message)
   if (linkedId && linkedId !== linked.id) throw new Error('The Firebase account linked to a different VibeWave profile ID. Contact support before continuing.')
-  try { window.localStorage.setItem(PROFILE_ID_KEY, linked.id) } catch {}
+  try { window.localStorage.setItem(PROFILE_ID_KEY, JSON.stringify({ uid: user.uid, id: linked.id })) } catch {}
   clearPendingProfile()
   return result
 }
 
+function storedProfileId(user) {
+  if (!user) return null
+  try {
+    const value = JSON.parse(window.localStorage.getItem(PROFILE_ID_KEY) || 'null')
+    return value?.uid === user.uid && typeof value.id === 'string' ? value.id : null
+  } catch {
+    return null
+  }
+}
+
 function wrapUser(user) {
   if (!user) return null
-  let profileId = user.uid
-  try { profileId = window.localStorage.getItem(PROFILE_ID_KEY) || profileId } catch {}
+  const profileId = storedProfileId(user) || user.uid
   const wrapped = Object.create(user)
   Object.defineProperty(wrapped, 'id', { value: profileId, enumerable: true })
   return wrapped
@@ -117,10 +126,8 @@ function wrapUser(user) {
 async function makeSession(user) {
   if (!user) return null
   await reload(user)
-  if (user.emailVerified) {
-    let profileId = null
-    try { profileId = window.localStorage.getItem(PROFILE_ID_KEY) } catch {}
-    if (!profileId) await provisionVerifiedUser(user)
+  if (user.emailVerified && !storedProfileId(user)) {
+    await provisionVerifiedUser(user)
   }
   return { user: wrapUser(user), access_token: await user.getIdToken() }
 }
@@ -174,10 +181,8 @@ export function onAuthStateChange(callback) {
 
 export async function getUser() {
   const user = auth().currentUser
-  if (user?.emailVerified) {
-    let profileId = null
-    try { profileId = window.localStorage.getItem(PROFILE_ID_KEY) } catch {}
-    if (!profileId) await provisionVerifiedUser(user)
+  if (user?.emailVerified && !storedProfileId(user)) {
+    await provisionVerifiedUser(user)
   }
   return { data: { user: wrapUser(user) }, error: null }
 }
