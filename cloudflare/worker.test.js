@@ -1316,6 +1316,7 @@ test("administrator APIs reject Firebase sessions without TOTP assurance", async
 test("Firebase TOTP admin can read Cloudflare dashboard and write audited feature flags", async () => {
   const { env } = makeEnv();
   env.FIREBASE_PROJECT_ID = "vibewave-test";
+  env.APP_ENV = "test";
   const { token, jwk } = await makeVerifiedFirebaseTestToken({ secondFactor: "totp" });
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async input => String(input).includes("securetoken@system.gserviceaccount.com")
@@ -1335,8 +1336,9 @@ test("Firebase TOTP admin can read Cloudflare dashboard and write audited featur
   try {
     const headers = { Origin: "https://test.vibewave-staging.pages.dev", Authorization: "Bearer " + token };
     const dashboard = await worker.fetch(new Request("https://api.test/api/admin/dashboard", { headers }), env);
-    assert.equal(dashboard.status, 200);
-    assert.equal((await dashboard.json()).total_users, 1);
+    const dashboardBody = await dashboard.json();
+    assert.equal(dashboard.status, 200, JSON.stringify(dashboardBody));
+    assert.equal(dashboardBody.total_users, 1);
 
     const flag = await worker.fetch(new Request("https://api.test/api/admin/feature-flags/feed_enabled", {
       method: "PUT",
