@@ -332,7 +332,7 @@ async function runAiModeration(env, targetType, targetId, content, userId = null
     const message = "We could not complete the automatic safety check right now. Your post is still published. Please make sure it follows the VibeWave Community Guidelines.";
     await createUserNotification(env, userId, "content_check_unavailable", "A note about your post", message, targetType, targetId);
     return { status: "unavailable", flagged: false, reason: message, labels: ["ai_unavailable"] };
-n  }
+  }
   try {
     const response = await fetch("https://api.openai.com/v1/moderations", {
       method: "POST",
@@ -464,28 +464,21 @@ async function adminModerationQueue(env) {
 }
 
 async function adminModerateTarget(env, admin, targetType, targetId, decision, reason) {
-  if (!["approved", "rejected"].includes(decision)) return { error: "Decision must be approved or rejected", status: 400 };
-  if (typeof reason !== "string" || reason.trim().length < 5 || reason.trim().length > 1000) {
-    return { error: "Provide a moderation reason of 5–1,000 characters", status: 400 };
-  }
-  const statements = {
-    comment: "UPDATE comments SET moderation_status = ?, moderation_reason = ? WHERE id = ? AND moderation_status IN ('pending','approved')",
-    video: "UPDATE videos SET moderation_status = ?, moderation_reason = ? WHERE id = ? AND moderation_status IN ('pending','approved')",
-    ad: "UPDATE ads SET status = ? WHERE id = ? AND status = 'pending'",
-  };
-  if (!statements[targetType]) return { error: "Unsupported moderation target", status: 400 };
-  const update = targetType === "ad"
-    ? await env.DB.prepare(statements[targetType]).bind(decision, targetId).run()
-    : await env.DB.prepare(statements[targetType]).bind(decision, reason.trim(), targetId).run();
-  if (Number(update.meta?.changes ?? update.changes ?? 0) !== 1) return { error: "Item not found or already reviewed", status: 404 };
-  await env.DB.prepare(`
-    INSERT INTO admin_action_audit (id, actor_id, action, target_type, target_id, reason, metadata, actor_type)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 'admin')
-  `).bind(
-    crypto.randomUUID(), admin.id, "moderation_" + decision, targetType, targetId,
-    reason.trim(), JSON.stringify({ source: "admin_moderation_queue" }),
-  ).run();
-  return { success: true, target_type: targetType, target_id: targetId, decision };
+  if (!["approved", "rejected", "sensitive"].includes(decision)) return { error: "Decision must be approved, rejected, or sensitive", status: 400 };
+  if (typeof reason !== "string" || reason.trim().length < 5 || reason.trim().length > 1000) return { error: "Provide a moderation reason of 5–1,000 characters", status: 400 };
+  if (!["comment", "video", "ad"].includes(targetType)) return { error: "Unsupported moderation target", status: 400 };
+  let owner = null;
+  if (targetType === "comment") owner = await env.DB.prepare("SELECT user_id FROM comments WHERE id = ?").bind(targetId).first();
+  if (targetType === "video") owner = await env.DB.prepare("SELECT user_id FROM videos WHERE id = ?").bind(targetId).first();
+  let update;
+  if (targetType === "ad") update = await env.DB.prepare("UPDATE ads SET status = ? WHERE id = ? AND status = 'pending'").bind(decision === "rejected" ? "rejected" : "approved", targetId).run();
+  else if (decision === "sensitive") update = await env.DB.prepare("UPDATE " + (targetType === "comment" ? "comments" : "videos") + " SET is_sensitive = 1, moderation_reason = ? WHERE id = ? AND moderation_status IN ('pending','approved')").bind(reason.trim(), targetId).run();
+  else update = await env.DB.prepare("UPDATE " + (targetType === "comment" ? "comments" : "videos") + " SET moderation_status = ?, moderation_reason = ?, is_sensitive = 0 WHERE id = ? AND moderation_status IN ('pending','approved')").bind(decision, reason.trim(), targetId).run();
+  if (Number(update.meta?.changes ?? update.changes ?? 0) !== 1) return { error: "Item not found or already updated", status: 404 };
+  const creatorMessage = decision === "sensitive" ? "An administrator has marked your post as sensitive. Reason: " + reason.trim() + ". Your post remains published. Please review it and make any necessary changes. If you disagree, contact support." : decision === "rejected" ? "An administrator has removed your post because: " + reason.trim() + ". Please review the Community Guidelines before posting again. If you think this decision is a mistake, contact support." : "An administrator reviewed your post and confirmed it can remain on VibeWave.";
+  if (owner && owner.user_id) await createUserNotification(env, owner.user_id, "admin_content_decision", decision === "sensitive" ? "Your post was marked sensitive" : decision === "rejected" ? "Your post was removed" : "Your post was approved", creatorMessage, targetType, targetId);
+  await env.DB.prepare("INSERT INTO admin_action_audit (id, actor_id, action, target_type, target_id, reason, metadata, actor_type) VALUES (?, ?, ?, ?, ?, ?, ?, 'admin')").bind(crypto.randomUUID(), admin.id, "moderation_" + decision, targetType, targetId, reason.trim(), JSON.stringify({ source: "admin_moderation_queue", creator_notified: Boolean(owner && owner.user_id) })).run();
+  return { success: true, target_type: targetType, target_id: targetId, decision, creator_notified: Boolean(owner && owner.user_id), creator_message: creatorMessage };
 }
 
 async function createVideoComment(env, user, videoId, body, ctx) {
@@ -783,6 +776,12 @@ export default {
         }
         const result = await createVideoComment(env, user, commentsMatch[1], input.body, ctx);
         return json(result, result.status || 200, origin);
+      }
+      if (url.pathname === "/api/me/notifications" && request.method === "GET") {
+        const user = await authenticatedUser(request, env);
+        if (!user) return json({ error: "Authentication required" }, 401, origin);
+        const rows = await env.DB.prepare("SELECT id, notification_type, title, message, target_type, target_id, read_at, created_at FROM user_notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 50").bind(user.id).all();
+        return json({ notifications: rows.results || [] }, 200, origin);
       }
       if (url.pathname === "/api/admin/moderation/queue" && request.method === "GET") {
         if (origin && !isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required" }, 403, origin);
