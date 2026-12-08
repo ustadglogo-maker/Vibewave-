@@ -316,6 +316,142 @@ async function publicFeed(env, url, user = null) {
 }
 
 
+async function runAiModeration(env, targetType, targetId, content) {
+  if (!env.OPENAI_API_KEY) {
+    return { status: "unavailable", flagged: true, reason: "AI moderation is not configured; administrator review is required.", labels: ["ai_unavailable"] };
+  }
+  try {
+    const response = await fetch("https://api.openai.com/v1/moderations", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + env.OPENAI_API_KEY,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ model: "omni-moderation-latest", input: content }),
+    });
+    if (!response.ok) throw new Error("AI moderation service returned " + response.status);
+    const payload = await response.json();
+    const result = payload.results?.[0];
+    if (!result || typeof result.flagged !== "boolean") throw new Error("AI moderation response was incomplete");
+    const labels = Object.entries(result.categories || {}).filter(([, value]) => value === true).map(([key]) => key);
+    const review = {
+      status: result.flagged ? "flagged" : "passed",
+      flagged: result.flagged,
+      reason: result.flagged ? "AI detected potentially unsafe content: " + (labels.join(", ") || "policy review") : "AI safety screening passed; administrator approval is still required.",
+      labels,
+    };
+    await env.DB.prepare(`
+      INSERT INTO ai_logs (id, user_id, event_type, outcome, details)
+      VALUES (?, ?, 'content_moderation', ?, ?)
+    `).bind(crypto.randomUUID(), null, review.status, JSON.stringify({ target_type: targetType, target_id: targetId, labels })).run();
+    await env.DB.prepare(`
+      INSERT INTO ai_detections (id, target_type, target_id, detector, score, label, action)
+      VALUES (?, ?, ?, 'openai_moderation', ?, ?, ?)
+    `).bind(
+      crypto.randomUUID(), targetType, targetId,
+      result.flagged ? 1 : 0,
+      labels.join(",") || (result.flagged ? "flagged" : "clear"),
+      result.flagged ? "hold_for_admin_review" : "admin_approval_required",
+    ).run();
+    return review;
+  } catch {
+    return { status: "unavailable", flagged: true, reason: "AI screening could not be completed; administrator review is required.", labels: ["ai_check_failed"] };
+  }
+}
+
+async function requireAdmin(env, user) {
+  if (!user || Number(user.mfa_level || 0) < 2) return false;
+  const admin = await env.DB.prepare(`
+    SELECT id FROM users
+    WHERE id = ? AND role = 'admin' AND account_status = 'active'
+    LIMIT 1
+  `).bind(user.id).first();
+  return Boolean(admin);
+}
+
+async function adminModerationQueue(env) {
+  const [comments, videos, reports, ads, approvals] = await Promise.all([
+    env.DB.prepare(`
+      SELECT c.id, 'comment' AS target_type, c.body AS content, c.moderation_status,
+        c.ai_moderation_status, c.ai_moderation_reason, c.ai_moderation_labels,
+        c.created_at, u.id AS author_id, u.username, u.full_name, v.caption AS parent_caption
+      FROM comments c JOIN users u ON u.id = c.user_id
+      JOIN videos v ON v.id = c.video_id
+      WHERE c.moderation_status = 'pending'
+      ORDER BY c.created_at ASC LIMIT 250
+    `).all(),
+    env.DB.prepare(`
+      SELECT v.id, 'video' AS target_type, v.caption AS content, v.moderation_status,
+        v.ai_moderation_status, v.ai_moderation_reason, v.ai_moderation_labels,
+        v.created_at, u.id AS author_id, u.username, u.full_name, v.media_key
+      FROM videos v JOIN users u ON u.id = v.user_id
+      WHERE v.moderation_status = 'pending' AND v.shadow_hidden = 0
+      ORDER BY v.created_at ASC LIMIT 250
+    `).all(),
+    env.DB.prepare(`
+      SELECT r.id, 'report' AS target_type, r.reason AS content, r.status AS moderation_status,
+        r.target_type AS reported_type, r.target_id, r.created_at,
+        u.username AS reporter_username
+      FROM reports r LEFT JOIN users u ON u.id = r.reporter_id
+      WHERE r.status IN ('open','reviewing')
+      ORDER BY r.created_at ASC LIMIT 250
+    `).all(),
+    env.DB.prepare(`
+      SELECT a.id, 'ad' AS target_type, a.title AS content, a.status AS moderation_status,
+        a.created_at, u.username, u.full_name
+      FROM ads a LEFT JOIN users u ON u.id = a.owner_id
+      WHERE a.status = 'pending'
+      ORDER BY a.created_at ASC LIMIT 250
+    `).all(),
+    env.DB.prepare(`
+      SELECT id, category AS target_type, target_id, status AS moderation_status,
+        reason AS content, created_at
+      FROM approval_queue WHERE status = 'pending'
+      ORDER BY created_at ASC LIMIT 250
+    `).all(),
+  ]);
+  const rows = (result) => result.results || [];
+  return {
+    comments: rows(comments),
+    videos: rows(videos),
+    reports: rows(reports),
+    ads: rows(ads),
+    other_approvals: rows(approvals),
+    totals: {
+      comments: rows(comments).length,
+      videos: rows(videos).length,
+      reports: rows(reports).length,
+      ads: rows(ads).length,
+      other_approvals: rows(approvals).length,
+    },
+  };
+}
+
+async function adminModerateTarget(env, admin, targetType, targetId, decision, reason) {
+  if (!["approved", "rejected"].includes(decision)) return { error: "Decision must be approved or rejected", status: 400 };
+  if (typeof reason !== "string" || reason.trim().length < 5 || reason.trim().length > 1000) {
+    return { error: "Provide a moderation reason of 5–1,000 characters", status: 400 };
+  }
+  const statements = {
+    comment: "UPDATE comments SET moderation_status = ?, moderation_reason = ? WHERE id = ? AND moderation_status = 'pending'",
+    video: "UPDATE videos SET moderation_status = ?, moderation_reason = ? WHERE id = ? AND moderation_status = 'pending'",
+    ad: "UPDATE ads SET status = ? WHERE id = ? AND status = 'pending'",
+  };
+  if (!statements[targetType]) return { error: "Unsupported moderation target", status: 400 };
+  const update = targetType === "ad"
+    ? await env.DB.prepare(statements[targetType]).bind(decision, targetId).run()
+    : await env.DB.prepare(statements[targetType]).bind(decision, reason.trim(), targetId).run();
+  if (Number(update.meta?.changes ?? update.changes ?? 0) !== 1) return { error: "Item not found or already reviewed", status: 404 };
+  await env.DB.prepare(`
+    INSERT INTO admin_action_audit (id, actor_id, action, target_type, target_id, reason, metadata, actor_type)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 'admin')
+  `).bind(
+    crypto.randomUUID(), admin.id, "moderation_" + decision, targetType, targetId,
+    reason.trim(), JSON.stringify({ source: "admin_moderation_queue" }),
+  ).run();
+  return { success: true, target_type: targetType, target_id: targetId, decision };
+}
+
 async function createVideoComment(env, user, videoId, body) {
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(videoId)) return { error: "Invalid video id", status: 400 };
   if (typeof body !== "string") return { error: "Comment text is required", status: 400 };
@@ -331,13 +467,17 @@ async function createVideoComment(env, user, videoId, body) {
   `).bind(videoId).first();
   if (!video) return { error: "Video not found or unavailable", status: 404 };
   const id = crypto.randomUUID();
+  const ai = await runAiModeration(env, "comment", id, text);
   await env.DB.prepare(`
-    INSERT INTO comments (id, video_id, user_id, body, moderation_status)
-    VALUES (?, ?, ?, ?, 'pending')
-  `).bind(id, videoId, user.id, text).run();
+    INSERT INTO comments (
+      id, video_id, user_id, body, moderation_status,
+      ai_moderation_status, ai_moderation_reason, ai_moderation_labels, ai_moderated_at
+    )
+    VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  `).bind(id, videoId, user.id, text, ai.status, ai.reason, JSON.stringify(ai.labels)).run();
   return {
-    comment: { id, video_id: videoId, body: text, moderation_status: "pending" },
-    message: "Comment submitted for review.",
+    comment: { id, video_id: videoId, body: text, moderation_status: "pending", ai_moderation_status: ai.status },
+    message: "Comment submitted for AI screening and administrator approval.",
     status: 201,
   };
 }
@@ -589,6 +729,29 @@ export default {
           return json({ error: "Invalid JSON request" }, 400, origin);
         }
         const result = await createVideoComment(env, user, commentsMatch[1], input.body);
+        return json(result, result.status || 200, origin);
+      }
+      if (url.pathname === "/api/admin/moderation/queue" && request.method === "GET") {
+        const user = await authenticatedUser(request, env);
+        if (!user) return json({ error: "Authentication required" }, 401, origin);
+        if (!await requireAdmin(env, user)) return json({ error: "Administrator role and MFA are required" }, 403, origin);
+        return json(await adminModerationQueue(env), 200, origin);
+      }
+      const adminDecisionMatch = url.pathname.match(/^\\/api\\/admin\\/moderation\\/(comment|video|ad)\\/([^/]+)\\/decision$/);
+      if (adminDecisionMatch && request.method === "POST") {
+        if (!isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required" }, 403, origin);
+        const user = await authenticatedUser(request, env);
+        if (!user) return json({ error: "Authentication required" }, 401, origin);
+        if (!await requireAdmin(env, user)) return json({ error: "Administrator role and MFA are required" }, 403, origin);
+        let input;
+        try {
+          const raw = await request.text();
+          if (raw.length > 4096) return json({ error: "Request is too large" }, 413, origin);
+          input = JSON.parse(raw || "{}");
+        } catch {
+          return json({ error: "Invalid JSON request" }, 400, origin);
+        }
+        const result = await adminModerateTarget(env, user, adminDecisionMatch[1], adminDecisionMatch[2], input.decision, input.reason);
         return json(result, result.status || 200, origin);
       }
       const profileVideosMatch = url.pathname.match(/^\/api\/profiles\/([^/]+)\/videos$/);
