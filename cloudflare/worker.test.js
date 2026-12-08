@@ -548,7 +548,7 @@ test("Cloudflare comment creation stays public when AI moderation is unavailable
   assert.equal(body.published, true);
   
   const insert = writes.find(entry => entry.sql.includes("INSERT INTO comments"));
-  assert.equal(insert.params[4], "approved");
+  assert.ok(insert.sql.includes("'approved'"));
 });
 
 test("admin moderation queue requires MFA level 2 and a D1 admin role", async () => {
