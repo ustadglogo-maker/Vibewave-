@@ -178,6 +178,14 @@ export const cloudflareApi = {
       body: JSON.stringify({ body: body.trim() }),
     });
   },
+  getMyProfile: ({ accessToken }) => request("/api/me/profile", {
+    headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
+  }),
+  updateMyProfile: ({ profile, accessToken }) => request("/api/me/profile", {
+    method: "PATCH",
+    headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
+    body: JSON.stringify(profile || {}),
+  }),
   getMyNotifications: ({ accessToken }) => request("/api/me/notifications", { headers: accessToken ? { Authorization: "Bearer " + accessToken } : {} }),
   getAdminModerationQueue: ({ accessToken }) => request("/api/admin/moderation/queue", {
     headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
