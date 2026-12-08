@@ -192,9 +192,24 @@ export const cloudflareApi = {
       body: JSON.stringify({ body: body.trim() }),
     });
   },
-  getMyCreatorDashboard: ({ accessToken }) => request("/api/me/creator-dashboard", {
-    headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
-  }),
+  getMyCreatorDashboard: async ({ accessToken }) => {
+    const payload = await request("/api/me/creator-dashboard", {
+      headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
+    });
+    const mediaUrl = (value) => value ? cloudflareApiUrl() + value : "";
+    const mapVideo = (video) => ({
+      ...video,
+      media_url: mediaUrl(video.media_url),
+      thumbnail_url: mediaUrl(video.thumbnail_url),
+      preview_url: mediaUrl(video.media_url),
+    });
+    return {
+      ...payload,
+      videos: (payload.videos || []).map(mapVideo),
+      saved_videos: (payload.saved_videos || []).map(mapVideo),
+      liked_videos: (payload.liked_videos || []).map(mapVideo),
+    };
+  },
   submitReport: ({ targetType, targetId, reason, accessToken }) => request("/api/reports", {
     method: "POST",
     headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
