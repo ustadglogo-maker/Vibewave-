@@ -49,6 +49,23 @@ export const cloudflareApi = {
     if (cursor) params.set("cursor", cursor);
     return request(`/api/profiles/${encodeURIComponent(username)}/videos?${params.toString()}`);
   },
+  getSocialState: ({ videoIds = [], creatorIds = [], accessToken }) => {
+    const params = new URLSearchParams();
+    if (videoIds.length) params.set("video_ids", videoIds.join(","));
+    if (creatorIds.length) params.set("creator_ids", creatorIds.join(","));
+    return request(`/api/me/social-state?${params.toString()}`, {
+      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+    });
+  },
+  toggleVideoLike: ({ videoId, accessToken }) => request(`/api/videos/${encodeURIComponent(videoId)}/like`, {
+    method: "POST", headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+  }),
+  toggleFollow: ({ userId, accessToken }) => request(`/api/users/${encodeURIComponent(userId)}/follow`, {
+    method: "POST", headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+  }),
+  toggleSavedVideo: ({ videoId, accessToken }) => request(`/api/videos/${encodeURIComponent(videoId)}/save`, {
+    method: "POST", headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+  }),
   getVideoComments: ({ videoId, limit = 50, cursor = null }) => {
     if (!videoId) throw new Error("A video id is required.");
     const params = new URLSearchParams({ limit: String(limit) });
