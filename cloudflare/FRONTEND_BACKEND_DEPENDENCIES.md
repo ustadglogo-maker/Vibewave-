@@ -11,11 +11,19 @@ This inventory was extracted from the current JavaScript/JSX files under `src/`.
 | Frontend use | Current Cloudflare route | Status |
 |---|---|---|
 | Public platform settings | `GET /api/public/settings` | Wired when `VITE_CLOUDFLARE_PUBLIC_READS=true` |
-| For You feed | `GET /api/feed?feed_mode=for_you` | Wired when the Cloudflare public-read flag is enabled |\n| Following feed | `GET /api/feed?feed_mode=following` | Authenticated Worker read; Supabase fallback remains for accounts not yet copied into D1 |
+| For You feed | `GET /api/feed?feed_mode=for_you` | Wired when the Cloudflare public-read flag is enabled |
+| Following feed | `GET /api/feed?feed_mode=following` | Authenticated Worker read; Supabase fallback remains for accounts not yet copied into D1 |
 | Public video comments | `GET /api/videos/:videoId/comments` | Wired for comment reads |
 | Active radio stations | `GET /api/radio/stations` | Wired for station listing / next-station playback |
 | Public creator profile | `GET /api/profiles/:username` | Wired for shareable public profile pages when Cloudflare public reads are enabled; Supabase fallback remains during D1 rollout |
-| Approved creator posts | `GET /api/profiles/:username/videos` | Wired for public profile post listing when Cloudflare public reads are enabled; Supabase fallback remains during D1 rollout |\n| Authenticated social state | `GET /api/me/social-state` | Wired for Cloudflare staging; uses Supabase fallback when the account has not yet been copied into D1 |\n| Video like toggle | `POST /api/videos/:videoId/like` | Authenticated Worker endpoint; frontend uses it when the D1 account row exists, with legacy Supabase fallback during data migration |\n| Creator follow toggle | `POST /api/users/:userId/follow` | Authenticated Worker endpoint; prevents self-follow and requires both accounts active in D1; legacy Supabase fallback during data migration |\n| Save / unsave video | `POST /api/videos/:videoId/save` | Authenticated Worker endpoint; only approved, non-hidden posts can be saved; legacy Supabase fallback during data migration |
+| Approved creator posts | `GET /api/profiles/:username/videos` | Wired for public profile post listing when Cloudflare public reads are enabled; Supabase fallback remains during D1 rollout |
+| Authenticated social state | `GET /api/me/social-state` | Wired for Cloudflare staging; uses Supabase fallback when the account has not yet been copied into D1 |
+| Video like toggle | `POST /api/videos/:videoId/like` | Authenticated Worker endpoint; frontend uses it when the D1 account row exists, with legacy Supabase fallback during data migration |
+| Creator follow toggle | `POST /api/users/:userId/follow` | Authenticated Worker endpoint; prevents self-follow and requires both accounts active in D1; legacy Supabase fallback during data migration |
+| Save / unsave video | `POST /api/videos/:videoId/save` | Authenticated Worker endpoint; only approved, non-hidden posts can be saved; legacy Supabase fallback during data migration |
+| Create video comment | `POST /api/videos/:videoId/comments` | Authenticated Worker endpoint; OpenAI moderation when configured; all comments remain pending for administrator approval; AI outage fails closed to manual review |
+| Admin moderation queue | `GET /api/admin/moderation/queue` | Requires active D1 admin role and MFA level 2; lists pending comments, videos, reports, ads and other approvals |
+| Admin moderation decision | `POST /api/admin/moderation/:type/:id/decision` | Requires active D1 admin role and MFA level 2; supports approve/reject for migrated comments, videos and ads; decisions are audit logged |
 
 ## Supabase RPC dependencies still present
 
