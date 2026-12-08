@@ -1,12 +1,11 @@
 -- Firebase-only client authentication with a UUID-preserving Supabase data profile map.
--- This migration is intentionally staged in GitHub and must be tested against a
--- dedicated staging Supabase project before it is applied to the connected live project.
+-- This migration is staged in GitHub and must be tested against a dedicated
+-- staging Supabase project before it is applied to the connected live project.
 
 begin;
 
--- Keep existing public.users UUIDs and all application foreign keys intact.
--- The old FK to auth.users is removed so Firebase users can own a VibeWave profile
--- without creating a parallel Supabase Auth user.
+-- Preserve existing VibeWave UUIDs and application foreign keys. Supabase Auth
+-- records are retained, but new Firebase users no longer need auth.users rows.
 alter table public.users drop constraint if exists users_id_fkey;
 alter table public.users add column if not exists firebase_uid text;
 create unique index if not exists users_firebase_uid_unique
@@ -27,6 +26,9 @@ as $function$
     and nullif(auth.jwt()->>'email', '') is not null;
 $function$;
 
+-- Returns only the signed-in Firebase user's existing VibeWave profile.
+-- The function is SECURITY DEFINER so it can safely look up the legacy profile
+-- before its Firebase UID has been linked.
 create or replace function public.vw_lookup_firebase_profile()
 returns jsonb
 language plpgsql
@@ -78,6 +80,8 @@ begin
 end;
 $function$;
 
+-- Links an existing profile without changing its UUID, or creates a new profile
+-- using the UUID returned by the trusted Cloudflare D1 provisioning endpoint.
 create or replace function public.vw_link_firebase_profile(
   p_profile_id uuid,
   p_username text,
@@ -138,7 +142,30 @@ begin
     return v_result;
   end if;
 
-  if p_username is null or lower(trim(p_username)) !~ '^[a-z0-9_]{3,24}    date_of_birth, gender, is_verified, account_status, firebase_uid
+  if p_username is null or lower(trim(p_username)) !~ '^[a-z0-9_]{3,24}$' then
+    raise exception 'Username must be 3-24 letters, numbers or underscores';
+  end if;
+  if p_full_name is null or length(trim(p_full_name)) = 0 or length(trim(p_full_name)) > 100 then
+    raise exception 'A valid full name is required';
+  end if;
+  if p_phone is not null and length(p_phone) > 32 then
+    raise exception 'Phone number is too long';
+  end if;
+  if p_country is not null and length(p_country) > 80 then
+    raise exception 'Country value is too long';
+  end if;
+  if p_city is not null and length(p_city) > 100 then
+    raise exception 'City value is too long';
+  end if;
+  if p_date_of_birth is null
+     or p_date_of_birth > current_date - interval '13 years'
+     or p_date_of_birth < current_date - interval '120 years' then
+    raise exception 'A valid date of birth for an account holder aged 13-120 is required';
+  end if;
+
+  insert into public.users (
+    id, username, full_name, email, phone, country, city,
+    date_of_birth, gender, is_verified, account_status, firebase_uid
   )
   values (
     p_profile_id, lower(trim(p_username)), trim(p_full_name), v_email,
@@ -154,6 +181,8 @@ begin
 end;
 $function$;
 
+-- Translate the Firebase UID (a string) to the existing VibeWave UUID used by
+-- application tables, RPCs, Storage object paths and ownership foreign keys.
 create or replace function public.vw_current_user_id()
 returns uuid
 language sql
@@ -178,8 +207,8 @@ grant execute on function public.vw_lookup_firebase_profile() to authenticated;
 grant execute on function public.vw_link_firebase_profile(uuid,text,text,text,text,text,date,text) to authenticated;
 grant execute on function public.vw_current_user_id() to authenticated;
 
--- Replace Supabase UUID extraction in application RPCs with the Firebase UID
--- -> existing VibeWave UUID mapping. This keeps all existing UUID foreign keys.
+-- Replace auth.uid() in public RPCs and the private media helper. The helper
+-- returns the legacy UUID so UUID foreign keys do not need to be converted.
 do $migration$
 declare
   fn record;
@@ -199,7 +228,7 @@ begin
 end;
 $migration$;
 
--- Rebuild owner policies using the UUID mapping helper.
+-- Rebuild public-table owner policies using the UUID mapping helper.
 drop policy if exists "Users manage own saved videos" on public.saved_videos;
 create policy "Users manage own saved videos"
   on public.saved_videos
@@ -253,8 +282,8 @@ create policy "VibeWave users read own videos"
   to authenticated
   using (user_id = (select public.vw_current_user_id()));
 
--- Storage object ownership paths continue to use the stable VibeWave UUID,
--- not the non-UUID Firebase subject. Admin reads still require verified TOTP.
+-- Storage object paths use the stable VibeWave UUID, not Firebase's UID.
+-- Administrator media reads require both the trusted admin role and aal2 claim.
 drop policy if exists "Users delete own VibeWave videos" on storage.objects;
 create policy "Users delete own VibeWave videos"
   on storage.objects
@@ -314,8 +343,8 @@ create policy "VibeWave users upload own media"
     )
   );
 
--- Restrict authenticated access on these RLS tables to the one configured
--- Firebase project. Anonymous public read paths remain governed by their policies.
+-- Restrict authenticated access on the VibeWave tables and Storage to this
+-- Firebase project. Anonymous public-read paths remain governed by their policies.
 do $issuer_policies$
 declare
   table_name text;
@@ -332,161 +361,6 @@ begin
         'VibeWave Firebase issuer only', table_name
       );
     end if;
-  end loop;
-end;
-$issuer_policies$;
-
-commit;
- then
-    raise exception 'Username must be 3-24 letters, numbers or underscores';
-  end if;
-  if p_full_name is null or length(trim(p_full_name)) = 0 or length(trim(p_full_name)) > 100 then
-    raise exception 'A valid full name is required';
-  end if;
-  if p_phone is not null and length(p_phone) > 32 then
-    raise exception 'Phone number is too long';
-  end if;
-  if p_country is not null and length(p_country) > 80 then
-    raise exception 'Country value is too long';
-  end if;
-  if p_city is not null and length(p_city) > 100 then
-    raise exception 'City value is too long';
-  end if;
-  if p_date_of_birth is null or p_date_of_birth > current_date - interval '13 years'
-     or p_date_of_birth < current_date - interval '120 years' then
-    raise exception 'A valid date of birth for an account holder aged 13-120 is required';
-  end if;
-
-  insert into public.users (
-    id, username, full_name, email, phone, country, city,
-    date_of_birth, gender, is_verified, account_status, firebase_uid
-  )
-  values (
-    p_profile_id, lower(trim(p_username)), trim(p_full_name), v_email,
-    nullif(trim(coalesce(p_phone, '')), ''),
-    nullif(trim(coalesce(p_country, '')), ''),
-    nullif(trim(coalesce(p_city, '')), ''),
-    p_date_of_birth, nullif(trim(coalesce(p_gender, '')), ''),
-    true, 'active', v_uid
-  )
-  returning id into v_result;
-
-  return v_result;
-end;
-$function$;
-
-create or replace function public.vw_current_user_id()
-returns uuid
-language sql
-stable
-security definer
-set search_path = pg_catalog, public, auth
-as $function$
-  select u.id
-  from public.users u
-  where public.vw_is_vibewave_firebase_jwt()
-    and u.firebase_uid = auth.jwt()->>'sub'
-    and lower(u.email) = lower(auth.jwt()->>'email')
-  limit 1;
-$function$;
-
-revoke all on function public.vw_is_vibewave_firebase_jwt() from public, anon;
-revoke all on function public.vw_lookup_firebase_profile() from public, anon;
-revoke all on function public.vw_link_firebase_profile(uuid,text,text,text,text,text,date,text) from public, anon;
-revoke all on function public.vw_current_user_id() from public, anon;
-grant execute on function public.vw_is_vibewave_firebase_jwt() to authenticated;
-grant execute on function public.vw_lookup_firebase_profile() to authenticated;
-grant execute on function public.vw_link_firebase_profile(uuid,text,text,text,text,text,date,text) to authenticated;
-grant execute on function public.vw_current_user_id() to authenticated;
-
--- Replace Supabase UUID extraction in application RPCs with the Firebase UID
--- -> existing VibeWave UUID mapping. This keeps all existing UUID foreign keys.
-do $migration$
-declare
-  fn record;
-  definition text;
-begin
-  for fn in
-    select p.oid, pg_get_functiondef(p.oid) as definition
-    from pg_proc p
-    join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname = 'public'
-      and p.prokind = 'f'
-      and pg_get_functiondef(p.oid) like '%auth.uid()%'
-  loop
-    definition := replace(fn.definition, 'auth.uid()', 'public.vw_current_user_id()');
-    execute definition;
-  end loop;
-end;
-$migration$;
-
--- Rebuild owner policies using the UUID mapping helper.
-drop policy if exists "Users manage own saved videos" on public.saved_videos;
-create policy "Users manage own saved videos"
-  on public.saved_videos
-  for all
-  to authenticated
-  using (user_id = (select public.vw_current_user_id()))
-  with check (user_id = (select public.vw_current_user_id()));
-
-drop policy if exists users_select_own_profile on public.users;
-create policy users_select_own_profile
-  on public.users
-  for select
-  to authenticated
-  using (id = (select public.vw_current_user_id()));
-
-drop policy if exists users_update_own_profile on public.users;
-create policy users_update_own_profile
-  on public.users
-  for update
-  to authenticated
-  using (id = (select public.vw_current_user_id()) and account_status = 'active')
-  with check (id = (select public.vw_current_user_id()) and account_status = 'active');
-
-drop policy if exists "VibeWave users create pending videos" on public.videos;
-create policy "VibeWave users create pending videos"
-  on public.videos
-  for insert
-  to authenticated
-  with check (
-    user_id = (select public.vw_current_user_id())
-    and moderation_status = 'pending'
-    and exists (
-      select 1 from public.users u
-      where u.id = (select public.vw_current_user_id())
-        and u.account_status = 'active'
-    )
-    and exists (
-      select 1 from public.platform_feature_flags f
-      where f.feature_key = 'media_uploads_enabled'
-        and f.enabled
-        and f.country_codes @> array['*']::text[]
-        and (f.starts_at is null or f.starts_at <= now())
-        and (f.ends_at is null or f.ends_at > now())
-    )
-  );
-
-drop policy if exists "VibeWave users read own videos" on public.videos;
-create policy "VibeWave users read own videos"
-  on public.videos
-  for select
-  to authenticated
-  using (user_id = (select public.vw_current_user_id()));
-
--- Restrict authenticated access on these RLS tables to the one configured
--- Firebase project. Anonymous public read paths remain governed by their policies.
-do $issuer_policies$
-declare
-  table_name text;
-begin
-  foreach table_name in array array['users', 'saved_videos', 'videos', 'radio_stations']
-  loop
-    execute format('drop policy if exists %I on public.%I', 'VibeWave Firebase issuer only', table_name);
-    execute format(
-      'create policy %I on public.%I as restrictive for all to authenticated using (public.vw_is_vibewave_firebase_jwt()) with check (public.vw_is_vibewave_firebase_jwt())',
-      'VibeWave Firebase issuer only', table_name
-    );
   end loop;
 end;
 $issuer_policies$;
