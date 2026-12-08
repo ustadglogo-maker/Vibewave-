@@ -22,33 +22,35 @@ function makeEnv({ rows = [] } = {}) {
   return { env: { DB, APP_ENV: "test", MEDIA: { get: async () => null, head: async () => ({ size: 10, httpMetadata: { contentType: "video/mp4" } }), list: async () => ({ objects: [] }) } }, calls };
 }
 
-test("integration readiness reports configured services without exposing secret values", async () => {
+test("Cloudflare Workers AI binding is reported as the moderation provider", async () => {
   const { env } = makeEnv();
+  env.AI = { run: async () => ({ response: "safe" }) };
   env.LIVEKIT_API_KEY = "test-livekit-key";
   env.LIVEKIT_API_SECRET = "test-livekit-secret";
   env.LIVEKIT_URL = "wss://livekit.example.test";
   env.RESEND_API_KEY = "test-resend-secret";
   env.RESEND_FROM_EMAIL = "noreply@example.test";
-  env.OPENAI_API_KEY = "test-ai-secret";
   const response = await worker.fetch(new Request("https://api.test/api/integrations/status"), env);
   assert.equal(response.status, 200);
   const body = await response.json();
+  assert.equal(body.integrations.ai.configured, true);
+  assert.equal(body.integrations.ai.provider, "cloudflare_workers_ai");
+  assert.equal(body.integrations.ai.model, "@cf/meta/llama-guard-3-8b");
   assert.equal(body.integrations.livekit.configured, true);
   assert.equal(body.integrations.email.configured, true);
-  assert.equal(body.integrations.ai.configured, true);
   assert.equal(body.integrations.payments.configured, false);
   assert.equal(JSON.stringify(body).includes("test-livekit-secret"), false);
   assert.equal(JSON.stringify(body).includes("test-resend-secret"), false);
 });
 
-test("AI integration is not reported configured without the OpenAI moderation secret", async () => {
+test("OpenAI keys do not falsely report Cloudflare Workers AI as configured", async () => {
   const { env } = makeEnv();
-  env.AI_API_KEY = "unrelated-ai-secret";
+  env.OPENAI_API_KEY = "unrelated-secret";
   const response = await worker.fetch(new Request("https://api.test/api/integrations/status"), env);
-  assert.equal(response.status, 200);
   const body = await response.json();
   assert.equal(body.integrations.ai.configured, false);
-  assert.equal(JSON.stringify(body).includes("unrelated-ai-secret"), false);
+  assert.equal(body.integrations.ai.provider, "cloudflare_workers_ai");
+  assert.equal(JSON.stringify(body).includes("unrelated-secret"), false);
 });
 
 test("LiveKit token endpoint rejects untrusted origins", async () => {
