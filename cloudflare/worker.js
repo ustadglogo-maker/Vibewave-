@@ -991,7 +991,7 @@ export default {
       }
       if (url.pathname === "/api/auth/provision" && request.method === "POST") {
         if (!isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required." }, 403, origin);
-        const bearer = (request.headers.get("Authorization") || "").match(/^Bearer\s+(.+)$/i)?.[1];
+        const bearer = (request.headers.get("Authorization") || "").match(/^Bearer\\s+(.+)$/i)?.[1];
         if (!bearer) return json({ error: "A verified Firebase sign-in is required." }, 401, origin);
         const claims = await verifyFirebaseClaims(bearer, env);
         if (!claims) return json({ error: "Verify your email address and sign in again before creating your VibeWave profile." }, 401, origin);
@@ -1003,17 +1003,47 @@ export default {
         } catch {
           return json({ error: "Invalid JSON request." }, 400, origin);
         }
-        const profile = input && typeof input.profile === "object" && input.profile !== null ? input.profile : {};
-        const username = typeof profile.username === "string" ? profile.username.trim().toLowerCase() : "";
-        const fullName = typeof profile.fullName === "string" ? profile.fullName.trim() : "";
-        const phone = typeof profile.phone === "string" ? profile.phone.trim() : "";
-        const country = typeof profile.country === "string" ? profile.country.trim() : "";
-        const city = typeof profile.city === "string" ? profile.city.trim() : "";
-        const dateOfBirth = typeof profile.dateOfBirth === "string" ? profile.dateOfBirth.trim() : "";
-        const gender = typeof profile.gender === "string" ? profile.gender.trim() : "";
+        const suppliedProfile = input && typeof input.profile === "object" && input.profile !== null ? input.profile : {};
+        let legacyProfile = null;
+        if (!env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) {
+          return json({ error: "The Firebase profile-linking database integration is not configured." }, 503, origin);
+        }
+        try {
+          const lookupUrl = new URL("/rest/v1/rpc/vw_lookup_firebase_profile", env.SUPABASE_URL);
+          const lookupResponse = await fetch(lookupUrl, {
+            method: "POST",
+            headers: {
+              apikey: env.SUPABASE_ANON_KEY,
+              Authorization: "Bearer " + bearer,
+              "Content-Type": "application/json",
+            },
+            body: "{}",
+          });
+          if (!lookupResponse.ok) {
+            return json({ error: "Firebase-to-profile linking is not ready. Check the Supabase Firebase integration and migration." }, 503, origin);
+          }
+          legacyProfile = await lookupResponse.json();
+          if (Array.isArray(legacyProfile)) legacyProfile = legacyProfile[0] || null;
+        } catch {
+          return json({ error: "Could not verify the existing VibeWave profile. Please try again." }, 503, origin);
+        }
+
+        const username = String(legacyProfile?.username || suppliedProfile.username || "").trim().toLowerCase();
+        const fullName = String(legacyProfile?.full_name || suppliedProfile.fullName || "").trim();
+        const phone = String(legacyProfile?.phone || suppliedProfile.phone || "").trim();
+        const country = String(legacyProfile?.country || suppliedProfile.country || "").trim();
+        const city = String(legacyProfile?.city || suppliedProfile.city || "").trim();
+        const dateOfBirth = String(legacyProfile?.date_of_birth || suppliedProfile.dateOfBirth || "").trim();
+        const gender = String(legacyProfile?.gender || suppliedProfile.gender || "").trim();
         try {
           let user = await env.DB.prepare("SELECT id, email, username, full_name, account_status, firebase_uid FROM users WHERE email = ? COLLATE NOCASE LIMIT 1").bind(claims.email).first();
+          if (legacyProfile?.id && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(legacyProfile.id))) {
+            return json({ error: "The existing profile ID is invalid. Contact VibeWave support." }, 409, origin);
+          }
           if (user) {
+            if (legacyProfile?.id && user.id !== legacyProfile.id) {
+              return json({ error: "The existing profile ID does not match the staging account. Contact support before linking." }, 409, origin);
+            }
             if (user.account_status !== "active") return json({ error: "This account is not active. Contact VibeWave support." }, 403, origin);
             if (user.firebase_uid && user.firebase_uid !== claims.uid) return json({ error: "This email is already linked to another sign-in identity. Contact support." }, 409, origin);
             if (!user.firebase_uid) {
@@ -1026,7 +1056,7 @@ export default {
             if (!fullName || fullName.length > 100 || phone.length > 32 || country.length > 80 || city.length > 100 || dateOfBirth.length > 10 || gender.length > 40) {
               return json({ error: "Check your profile details and try again." }, 400, origin);
             }
-            const id = crypto.randomUUID();
+            const id = legacyProfile?.id || crypto.randomUUID();
             await env.DB.prepare("INSERT INTO users (id, email, username, full_name, phone, country, city, date_of_birth, gender, firebase_uid, is_verified) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)")
               .bind(id, claims.email, username, fullName, phone || null, country || null, city || null, dateOfBirth || null, gender || null, claims.uid).run();
             user = await env.DB.prepare("SELECT id, email, username, full_name, account_status, firebase_uid FROM users WHERE id = ? LIMIT 1").bind(id).first();
@@ -1035,7 +1065,7 @@ export default {
           return json({ user: { id: user.id, email: user.email, username: user.username, full_name: user.full_name, account_status: user.account_status, is_verified: true } }, 200, origin);
         } catch (error) {
           const message = String(error?.message || "");
-          if (/UNIQUE constraint failed: users\.(username|email)/i.test(message)) return json({ error: "That username or email is already in use. Sign in or choose another username." }, 409, origin);
+          if (/UNIQUE constraint failed: users\\.(username|email)/i.test(message)) return json({ error: "That username or email is already in use. Sign in or choose another username." }, 409, origin);
           throw error;
         }
       }
