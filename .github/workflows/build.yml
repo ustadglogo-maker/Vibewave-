@@ -55,11 +55,11 @@ jobs:
         if: ${{ (github.ref == 'refs/heads/cloudflare-migration' || github.ref == 'refs/heads/firebase-auth-migration-staging') && env.CLOUDFLARE_API_TOKEN != '' }}
         run: npm run test:staging
       - name: Deploy Cloudflare Pages staging preview
-        if: ${{ (github.ref == 'refs/heads/cloudflare-migration' || github.ref == 'refs/heads/firebase-auth-migration-staging') && env.CLOUDFLARE_API_TOKEN != '' && vars.VIBEWAVE_FIREBASE_AUTH_READY == 'true' }}
+        if: ${{ (github.ref == 'refs/heads/cloudflare-migration' || github.ref == 'refs/heads/firebase-auth-migration-staging') && env.CLOUDFLARE_API_TOKEN != '' && vars.VIBEWAVE_CLOUDFLARE_ONLY_READY == 'true' }}
         run: npx --yes wrangler@4 pages deploy dist --project-name=vibewave-staging --branch=firebase-auth-migration-staging
       - name: Hold staging frontend deployment until Firebase Auth and Cloudflare D1 identity setup is verified
-        if: ${{ (github.ref == 'refs/heads/cloudflare-migration' || github.ref == 'refs/heads/firebase-auth-migration-staging') && env.CLOUDFLARE_API_TOKEN != '' && vars.VIBEWAVE_FIREBASE_AUTH_READY != 'true' }}
-        run: echo 'Staging frontend deployment is intentionally held. Set repository variable VIBEWAVE_FIREBASE_AUTH_READY=true only after Firebase Authentication, verified-email enforcement, Cloudflare D1 profile provisioning, and the staging auth smoke tests have been verified.'
+        if: ${{ (github.ref == 'refs/heads/cloudflare-migration' || github.ref == 'refs/heads/firebase-auth-migration-staging') && env.CLOUDFLARE_API_TOKEN != '' && vars.VIBEWAVE_CLOUDFLARE_ONLY_READY != 'true' }}
+        run: echo 'Staging frontend deployment is intentionally held. Set repository variable VIBEWAVE_CLOUDFLARE_ONLY_READY=true only after every frontend feature has been moved to Cloudflare D1/R2/Workers, all Supabase imports and RPC calls are removed, and Firebase Authentication plus full staging end-to-end tests have passed.'
       - name: Explain skipped staging deployment
         if: ${{ (github.ref == 'refs/heads/cloudflare-migration' || github.ref == 'refs/heads/firebase-auth-migration-staging') && env.CLOUDFLARE_API_TOKEN == '' }}
         run: echo 'Build and tests passed; add CLOUDFLARE_API_TOKEN to enable staging deployments.'
