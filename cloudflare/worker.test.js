@@ -1067,7 +1067,7 @@ function mockProfileDatabase(env) {
   const user = {
     id: "profile-user-id", email: "profile@example.test", username: "profile_user",
     full_name: "Profile User", city: "Lagos", bio: "A creator",
-    avatar_url: null, cover_url: null, website_url: null, app_url: null,
+    avatar_url: null, cover_url: null, website_url: null, app_url: null, presence_visibility: "everyone",
     is_verified: 1, created_at: "2026-12-08T00:00:00.000Z",
     account_status: "active", firebase_uid: null,
   };
@@ -1136,14 +1136,16 @@ test("authenticated creator profile endpoint validates and persists safe profile
         Authorization: "Bearer " + token,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ username: "updated_creator", bio: "Updated creator bio", website_url: "https://creator.example.test" }),
+      body: JSON.stringify({ username: "updated_creator", bio: "Updated creator bio", website_url: "https://creator.example.test", presence_visibility: "followers" }),
     }), env);
     assert.equal(response.status, 200);
     const body = await response.json();
     assert.equal(body.profile.username, "updated_creator");
     assert.equal(body.profile.bio, "Updated creator bio");
     assert.equal(body.profile.website_url, "https://creator.example.test");
+    assert.equal(body.profile.presence_visibility, "followers");
     assert.equal(user.username, "updated_creator");
+    assert.equal(user.presence_visibility, "followers");
   } finally {
     globalThis.fetch = originalFetch;
   }

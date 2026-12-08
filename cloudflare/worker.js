@@ -1258,7 +1258,7 @@ export default {
         if (!user) return json({ error: "Sign in to view your profile." }, 401, origin);
         const profile = await env.DB.prepare(`
           SELECT id, email, username, full_name, city, bio, avatar_url, cover_url,
-                 website_url, app_url, is_verified, created_at, account_status
+                 website_url, app_url, presence_visibility, is_verified, created_at, account_status
           FROM users WHERE id = ? LIMIT 1
         `).bind(user.id).first();
         if (!profile || profile.account_status !== "active") return json({ error: "Active account required." }, 403, origin);
@@ -1273,7 +1273,7 @@ export default {
           full_name: profile.full_name, city: profile.city, bio: profile.bio,
           avatar_url: profile.avatar_url, cover_url: profile.cover_url,
           website_url: profile.website_url || null, app_url: profile.app_url || null,
-          is_verified: Boolean(profile.is_verified), created_at: profile.created_at,
+          presence_visibility: profile.presence_visibility || "everyone", is_verified: Boolean(profile.is_verified), created_at: profile.created_at,
           followers: Number(counts?.followers || 0), following: Number(counts?.following || 0),
           likes: Number(counts?.likes || 0), presence_visibility: "everyone"
         } }, 200, origin);
@@ -1288,7 +1288,7 @@ export default {
           if (raw.length > 8192) return json({ error: "Request is too large." }, 413, origin);
           input = JSON.parse(raw || "{}");
         } catch { return json({ error: "Invalid JSON request." }, 400, origin); }
-        const allowed = ["username", "full_name", "city", "bio", "avatar_url", "cover_url", "website_url", "app_url"];
+        const allowed = ["username", "full_name", "city", "bio", "avatar_url", "cover_url", "website_url", "app_url", "presence_visibility"];
         const values = {};
         for (const key of allowed) if (Object.hasOwn(input, key)) values[key] = input[key];
         if (!Object.keys(values).length) return json({ error: "No profile fields were provided." }, 400, origin);
@@ -1297,6 +1297,9 @@ export default {
           values.username = values.username.trim().toLowerCase();
           const taken = await env.DB.prepare("SELECT id FROM users WHERE username = ? COLLATE NOCASE AND id <> ? LIMIT 1").bind(values.username, user.id).first();
           if (taken) return json({ error: "That username is already in use." }, 409, origin);
+        }
+        if (Object.hasOwn(values, "presence_visibility") && !["everyone", "followers", "hidden"].includes(values.presence_visibility)) {
+          return json({ error: "Choose a valid online-presence visibility setting." }, 400, origin);
         }
         for (const [key, max] of [["full_name",80],["city",80],["bio",300]]) {
           if (Object.hasOwn(values,key)) {
@@ -1318,7 +1321,7 @@ export default {
         const setClause = Object.keys(values).map(key => key + " = ?").join(", ");
         const params = [...Object.values(values), user.id];
         await env.DB.prepare("UPDATE users SET " + setClause + ", updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ? AND account_status = 'active'").bind(...params).run();
-        const profile = await env.DB.prepare("SELECT id, email, username, full_name, city, bio, avatar_url, cover_url, website_url, app_url, is_verified, created_at FROM users WHERE id = ? AND account_status = 'active' LIMIT 1").bind(user.id).first();
+        const profile = await env.DB.prepare("SELECT id, email, username, full_name, city, bio, avatar_url, cover_url, website_url, app_url, presence_visibility, is_verified, created_at FROM users WHERE id = ? AND account_status = 'active' LIMIT 1").bind(user.id).first();
         if (!profile) return json({ error: "Profile could not be updated." }, 409, origin);
         return json({ profile: { ...profile, is_verified: Boolean(profile.is_verified) } }, 200, origin);
       }

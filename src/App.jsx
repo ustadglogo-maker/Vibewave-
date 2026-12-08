@@ -393,7 +393,8 @@ function ProfilePage(){
           if(session?.access_token){
             const result=await cloudflareApi.updateMyProfile({profile:{
               username:payload.username,full_name:payload.full_name,city:payload.city,bio:payload.bio,
-              avatar_url:payload.avatar_url,cover_url:payload.cover_url,website_url:payload.website_url,app_url:payload.app_url
+              avatar_url:payload.avatar_url,cover_url:payload.cover_url,website_url:payload.website_url,app_url:payload.app_url,
+              presence_visibility:payload.presence_visibility
             },accessToken:session.access_token})
             data={...result.profile,presence_visibility:draft.presence_visibility||'everyone'}
             cloudflareSaved=true
