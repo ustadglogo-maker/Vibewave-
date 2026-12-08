@@ -1,0 +1,139 @@
+const allowedOrigins = new Set([
+  "https://vibewave-06x2.onrender.com",
+  "https://vibewave.app",
+  "http://localhost:5173",
+]);
+
+function json(data, status = 200, origin = null) {
+  const headers = {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "strict-origin-when-cross-origin",
+    "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+  };
+  if (origin && allowedOrigins.has(origin)) {
+    headers["access-control-allow-origin"] = origin;
+    headers["vary"] = "Origin";
+    headers["access-control-allow-methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS";
+    headers["access-control-allow-headers"] = "Content-Type, Authorization";
+  }
+  return new Response(JSON.stringify(data), { status, headers });
+}
+
+async function publicFeed(env, url) {
+  const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 20), 1), 50);
+  const cursor = url.searchParams.get("cursor");
+  const query = env.DB.prepare(`
+    SELECT v.id, v.caption, v.media_type, v.media_key, v.thumbnail_key,
+           v.view_count, v.created_at,
+           u.id AS creator_id, u.username, u.full_name, u.avatar_url,
+           (SELECT COUNT(*) FROM likes l WHERE l.video_id = v.id) AS like_count,
+           (SELECT COUNT(*) FROM comments c WHERE c.video_id = v.id) AS comment_count
+    FROM videos v
+    JOIN users u ON u.id = v.user_id
+    WHERE v.moderation_status = 'approved'
+      AND v.shadow_hidden = 0
+      AND u.account_status = 'active'
+      AND (? IS NULL OR v.created_at < ?)
+    ORDER BY v.created_at DESC
+    LIMIT ?
+  `).bind(cursor, cursor, limit);
+  const result = await query.all();
+  return {
+    items: (result.results || []).map((v) => ({
+      id: v.id,
+      title: v.caption || "",
+      caption: v.caption || "",
+      media_type: v.media_type,
+      video_url: v.media_key ? `/media/${encodeURIComponent(v.media_key)}` : null,
+      thumbnail_url: v.thumbnail_key ? `/media/${encodeURIComponent(v.thumbnail_key)}` : null,
+      view_count: v.view_count,
+      like_count: v.like_count,
+      comment_count: v.comment_count,
+      created_at: v.created_at,
+      user: {
+        id: v.creator_id,
+        username: v.username,
+        full_name: v.full_name,
+        avatar_url: v.avatar_url,
+      },
+    })),
+    next_cursor: result.results?.length === limit ? result.results[result.results.length - 1].created_at : null,
+  };
+}
+
+export default {
+  async fetch(request, env) {
+    const origin = request.headers.get("Origin");
+    if (request.method === "OPTIONS") {
+      if (origin && !allowedOrigins.has(origin)) return new Response(null, { status: 403 });
+      return new Response(null, {
+        status: 204,
+        headers: {
+          "access-control-allow-origin": origin || "null",
+          "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+          "access-control-allow-headers": "Content-Type, Authorization",
+          "access-control-max-age": "86400",
+          "vary": "Origin",
+        },
+      });
+    }
+
+    const url = new URL(request.url);
+    try {
+      if (url.pathname === "/health" && request.method === "GET") {
+        await env.DB.prepare("SELECT 1 AS ok").first();
+        return json({ ok: true, service: "vibewave-api", database: "connected", environment: env.APP_ENV || "production" }, 200, origin);
+      }
+
+      if (url.pathname === "/api/public/settings" && request.method === "GET") {
+        const result = await env.DB.prepare("SELECT setting_key, setting_value FROM platform_settings").all();
+        const settings = {};
+        for (const row of result.results || []) {
+          try { settings[row.setting_key] = JSON.parse(row.setting_value); }
+          catch { settings[row.setting_key] = row.setting_value; }
+        }
+        return json({ settings }, 200, origin);
+      }
+
+      if (url.pathname === "/api/radio/stations" && request.method === "GET") {
+        const result = await env.DB.prepare(
+          "SELECT id, name, country, stream_url, tier FROM radio_stations WHERE is_active = 1 ORDER BY name"
+        ).all();
+        return json({ stations: result.results || [] }, 200, origin);
+      }
+
+      if (url.pathname === "/api/feed" && request.method === "GET") {
+        return json(await publicFeed(env, url), 200, origin);
+      }
+
+      if (url.pathname.startsWith("/media/") && request.method === "GET") {
+        const key = decodeURIComponent(url.pathname.slice("/media/".length));
+        if (!key || key.includes("..") || key.startsWith("/")) return json({ error: "Invalid media key" }, 400, origin);
+        const allowed = await env.DB.prepare(
+          "SELECT 1 AS ok FROM videos WHERE moderation_status = 'approved' AND shadow_hidden = 0 AND (media_key = ? OR thumbnail_key = ?) LIMIT 1"
+        ).bind(key, key).first();
+        if (!allowed) return json({ error: "Media not found" }, 404, origin);
+        const object = await env.MEDIA.get(key);
+        if (!object) return json({ error: "Media not found" }, 404, origin);
+        const headers = new Headers({
+          "content-type": object.httpMetadata?.contentType || "application/octet-stream",
+          "cache-control": "public, max-age=300",
+          "x-content-type-options": "nosniff",
+        });
+        if (object.httpMetadata?.contentDisposition) headers.set("content-disposition", object.httpMetadata.contentDisposition);
+        if (origin && allowedOrigins.has(origin)) {
+          headers.set("access-control-allow-origin", origin);
+          headers.set("vary", "Origin");
+        }
+        return new Response(object.body, { headers });
+      }
+
+      if (url.pathname.startsWith("/api/")) return json({ error: "API route is not available yet." }, 501, origin);
+      return json({ error: "Not found" }, 404, origin);
+    } catch (error) {
+      return json({ error: "Request failed", request_id: crypto.randomUUID() }, 500, origin);
+    }
+  },
+};

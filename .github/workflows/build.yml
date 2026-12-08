@@ -1,16 +1,55 @@
 name: VibeWave build
 on:
+  workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, cloudflare-migration]
   pull_request:
     branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: '8f6927d6a26a8dc4ae336e7aff7ad25c'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 20
       - run: npm install
       - run: npm run build
+      - name: Build staging frontend with Cloudflare public reads enabled
+        run: npm run build
+        env:
+          VITE_CLOUDFLARE_PUBLIC_READS: 'true'
+          VITE_CLOUDFLARE_API_URL: 'https://vibewave-api-staging.chatza.workers.dev'
+      - name: Upload Cloudflare-enabled staging frontend artifact
+        uses: actions/upload-artifact@v5
+        with:
+          name: vibewave-cloudflare-staging-frontend
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+      - run: npm run test:worker
+      - run: npm run test:schema-coverage
+      - run: npm run test:migrations
+      - name: Apply verified D1 migrations to the staging database
+        if: ${{ github.ref == 'refs/heads/cloudflare-migration' && env.CLOUDFLARE_API_TOKEN != '' }}
+        run: npx --yes wrangler@4 d1 migrations apply vibewave-staging --remote --env staging
+      - name: Deploy Cloudflare API staging Worker
+        if: ${{ github.ref == 'refs/heads/cloudflare-migration' && env.CLOUDFLARE_API_TOKEN != '' }}
+        run: npx --yes wrangler@4 deploy --env staging
+      - name: Smoke-test the newly deployed Cloudflare API staging Worker
+        if: ${{ github.ref == 'refs/heads/cloudflare-migration' && env.CLOUDFLARE_API_TOKEN != '' }}
+        run: npm run test:staging
+      - name: Deploy Cloudflare Pages staging preview
+        if: ${{ github.ref == 'refs/heads/cloudflare-migration' && env.CLOUDFLARE_API_TOKEN != '' }}
+        run: npx --yes wrangler@4 pages deploy dist --project-name=vibewave-staging --branch=cloudflare-migration
+      - name: Explain skipped staging deployment
+        if: ${{ github.ref == 'refs/heads/cloudflare-migration' && env.CLOUDFLARE_API_TOKEN == '' }}
+        run: echo 'Build and tests passed; add CLOUDFLARE_API_TOKEN to enable staging deployments.'
