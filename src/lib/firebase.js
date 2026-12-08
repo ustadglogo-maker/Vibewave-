@@ -20,7 +20,7 @@ export const isFirebaseConfigured = Boolean(
   firebaseConfig.appId
 )
 
-export const firebaseApp = isFirebaseConfigured
+const firebaseApp = isFirebaseConfigured
   ? (getApps().length ? getApp() : initializeApp(firebaseConfig))
   : null
 
