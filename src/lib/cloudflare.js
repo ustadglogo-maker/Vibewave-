@@ -95,13 +95,13 @@ export const cloudflareApi = {
       body: JSON.stringify({ decision, reason }),
     });
   },
-  analyzePostContent: ({ content, accessToken }) => {
-    if (typeof content !== "string" || !content.trim()) throw new Error("Post text is required for AI analysis.");
-    if (content.trim().length > 8000) throw new Error("Post text must be 8,000 characters or fewer.");
+  analyzePostContent: ({ content = "", mediaUrl = null, accessToken }) => {
+    if (typeof content !== "string" || content.trim().length > 8000) throw new Error("Post text must be 8,000 characters or fewer.");
+    if (!content.trim() && !mediaUrl) throw new Error("Post text or an uploaded image is required for AI analysis.");
     return request("/api/content/analyze", {
       method: "POST",
       headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
-      body: JSON.stringify({ content: content.trim() }),
+      body: JSON.stringify({ content: content.trim(), media_url: mediaUrl || undefined }),
     });
   },
   getFeed: ({ limit = 20, cursor = null, feedMode = "for_you", accessToken } = {}) => {
