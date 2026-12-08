@@ -136,6 +136,7 @@ The staging frontend has not been intentionally promoted as a Firebase-only rele
 
 A read-only check of the connected VibeWave Supabase project found:
 - `public.users` currently contains 2 profiles.
+- One existing Supabase Auth account has the server-managed `raw_app_meta_data.role = 'admin'` claim, and it matches an existing `public.users` profile by email. The staged lookup function carries that trusted admin designation into D1; it does not accept a browser-supplied role.
 - `public.users.id` is UUID and has a foreign key to `auth.users.id`.
 - 7 public RLS policies and 4 Storage object policies currently depend on `auth.uid()` or Supabase `app_metadata.role`.
 - 14 public SQL functions and 1 private media-access function currently reference `auth.uid()`.
