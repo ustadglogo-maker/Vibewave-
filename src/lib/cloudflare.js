@@ -1,7 +1,5 @@
 const DEFAULT_API_URL = "https://vibewave-api.chatza.workers.dev";
 
-export const cloudflarePublicReadsEnabled = import.meta.env.VITE_CLOUDFLARE_PUBLIC_READS === "true";
-
 export const cloudflareApiUrl = () =>
   (import.meta.env.VITE_CLOUDFLARE_API_URL || DEFAULT_API_URL).replace(/\/$/, "");
 
