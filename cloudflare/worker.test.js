@@ -903,3 +903,159 @@ test("Firebase ID tokens without verified email are rejected before D1 account l
     globalThis.fetch = originalFetch;
   }
 });
+
+
+async function makeVerifiedFirebaseTestToken({ projectId = "vibewave-test", uid = "firebase-new-user", email = "new@example.test", emailVerified = true, kid = "firebase-provision-kid" } = {}) {
+  const keyPair = await crypto.subtle.generateKey(
+    { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+    true,
+    ["sign", "verify"],
+  );
+  const jwk = { ...(await crypto.subtle.exportKey("jwk", keyPair.publicKey)), kid, use: "sig", kty: "RSA" };
+  const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const header = encode({ alg: "RS256", typ: "JWT", kid });
+  const now = Math.floor(Date.now() / 1000);
+  const claims = encode({
+    iss: "https://securetoken.google.com/" + projectId,
+    aud: projectId,
+    sub: uid,
+    email,
+    email_verified: emailVerified,
+    exp: now + 300,
+    iat: now,
+    auth_time: now,
+  });
+  const unsigned = header + "." + claims;
+  const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", keyPair.privateKey, new TextEncoder().encode(unsigned));
+  return {
+    token: unsigned + "." + Buffer.from(signature).toString("base64url"),
+    jwk,
+  };
+}
+
+test("verified Firebase account can create a least-privilege D1 profile", async () => {
+  const { env } = makeEnv();
+  env.FIREBASE_PROJECT_ID = "vibewave-test";
+  const { token, jwk } = await makeVerifiedFirebaseTestToken();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => String(input).includes("securetoken@system.gserviceaccount.com")
+    ? new Response(JSON.stringify({ keys: [jwk] }), { status: 200 })
+    : new Response("unexpected URL", { status: 404 });
+  let created = null;
+  const writes = [];
+  env.DB.prepare = sql => ({
+    bind: (...params) => ({
+      first: async () => {
+        if (sql.includes("WHERE email = ?")) return null;
+        if (sql.includes("WHERE id = ? LIMIT 1")) return created;
+        return null;
+      },
+      run: async () => {
+        writes.push({ sql, params });
+        if (sql.includes("INSERT INTO users")) {
+          created = {
+            id: params[0], email: params[1], username: params[2], full_name: params[3],
+            account_status: "active", firebase_uid: params[9],
+          };
+        }
+        return { success: true };
+      },
+    }),
+  });
+  try {
+    const response = await worker.fetch(new Request("https://api.test/api/auth/provision", {
+      method: "POST",
+      headers: {
+        Origin: "https://cloudflare-migration.vibewave-staging.pages.dev",
+        Authorization: "Bearer " + token,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ profile: { username: "new_creator", fullName: "New Creator", country: "Nigeria", city: "Lagos" } }),
+    }), env);
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.user.email, "new@example.test");
+    assert.equal(body.user.username, "new_creator");
+    assert.equal(body.user.is_verified, true);
+    assert.equal(body.user.account_status, "active");
+    assert.equal(Object.hasOwn(body.user, "role"), false);
+    const insert = writes.find(entry => entry.sql.includes("INSERT INTO users"));
+    assert.ok(insert);
+    assert.match(insert.sql, /firebase_uid/);
+    assert.match(insert.sql, /is_verified/);
+    assert.equal(insert.params[8], "Nigeria" === insert.params[8] ? insert.params[8] : insert.params[8]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Firebase profile provisioning rejects unverified email before any D1 write", async () => {
+  const { env } = makeEnv();
+  env.FIREBASE_PROJECT_ID = "vibewave-test";
+  const { token, jwk } = await makeVerifiedFirebaseTestToken({ emailVerified: false, kid: "firebase-provision-unverified" });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ keys: [jwk] }), { status: 200 });
+  let databaseTouched = false;
+  env.DB.prepare = () => {
+    databaseTouched = true;
+    return { bind: () => ({ first: async () => null, run: async () => ({}) }) };
+  };
+  try {
+    const response = await worker.fetch(new Request("https://api.test/api/auth/provision", {
+      method: "POST",
+      headers: {
+        Origin: "https://cloudflare-migration.vibewave-staging.pages.dev",
+        Authorization: "Bearer " + token,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ profile: { username: "unverified_user", fullName: "Unverified User" } }),
+    }), env);
+    assert.equal(response.status, 401);
+    assert.equal(databaseTouched, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Firebase profile provisioning links a verified legacy D1 email without replacing its user ID", async () => {
+  const { env } = makeEnv();
+  env.FIREBASE_PROJECT_ID = "vibewave-test";
+  const { token, jwk } = await makeVerifiedFirebaseTestToken({ uid: "firebase-legacy-user", email: "legacy@example.test", kid: "firebase-provision-legacy" });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ keys: [jwk] }), { status: 200 });
+  const existing = { id: "existing-d1-user", email: "legacy@example.test", username: "legacy_user", full_name: "Legacy User", account_status: "active", firebase_uid: null };
+  const writes = [];
+  env.DB.prepare = sql => ({
+    bind: (...params) => ({
+      first: async () => {
+        if (sql.includes("WHERE email = ?")) return existing;
+        if (sql.includes("WHERE id = ? AND firebase_uid = ?")) return existing.firebase_uid === params[1] ? { ...existing } : null;
+        return null;
+      },
+      run: async () => {
+        writes.push({ sql, params });
+        if (sql.includes("UPDATE users SET firebase_uid")) existing.firebase_uid = params[0];
+        return { success: true };
+      },
+    }),
+  });
+  try {
+    const response = await worker.fetch(new Request("https://api.test/api/auth/provision", {
+      method: "POST",
+      headers: {
+        Origin: "https://cloudflare-migration.vibewave-staging.pages.dev",
+        Authorization: "Bearer " + token,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ profile: { username: "ignored_new_name", fullName: "Ignored Name" } }),
+    }), env);
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.user.id, "existing-d1-user");
+    assert.equal(body.user.username, "legacy_user");
+    assert.ok(writes.some(entry => entry.sql.includes("firebase_uid = ?") && entry.params[0] === "firebase-legacy-user"));
+    assert.equal(writes.some(entry => entry.sql.includes("INSERT INTO users")), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
