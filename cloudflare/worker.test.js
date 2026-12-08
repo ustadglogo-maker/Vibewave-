@@ -1267,3 +1267,56 @@ test("creator profile endpoint rejects unsafe profile URLs without writing", asy
     globalThis.fetch = originalFetch;
   }
 });
+
+test("creator dashboard returns profile and owner lists from D1", async () => {
+  const { env } = makeEnv();
+  const { token, jwk } = await makeVerifiedFirebaseTestToken();
+  env.FIREBASE_PROJECT_ID = "vibewave-test";
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => String(input).includes("securetoken@system.gserviceaccount.com")
+    ? new Response(JSON.stringify({ keys: [jwk] }), { status: 200 })
+    : new Response("unexpected URL", { status: 404 });
+  const profile = { id: "profile-1", account_status: "active", is_verified: 1 };
+  env.DB.prepare = sql => ({ bind: (...params) => ({
+    first: async () => sql.includes("FROM users WHERE id") ? profile : { followers: 3, following: 2, likes: 7 },
+    all: async () => ({ results: sql.includes("FROM videos WHERE user_id") ? [{ id: "v1", media_key: "private.mp4", moderation_status: "pending" }] : [{ id: "v2", media_key: "approved.mp4", moderation_status: "approved" }] }),
+    run: async () => ({ success: true }),
+  }) });
+  try {
+    const response = await worker.fetch(new Request("https://api.test/api/me/creator-dashboard", {
+      headers: { Origin: "https://cloudflare-migration.vibewave-staging.pages.dev", Authorization: "Bearer " + token },
+    }), env);
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.profile.followers, 3);
+    assert.equal(body.videos[0].media_url, "");
+    assert.equal(body.saved_videos[0].media_url, "/media/approved.mp4");
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("report submission validates target and stores an open report", async () => {
+  const { env } = makeEnv();
+  const { token, jwk } = await makeVerifiedFirebaseTestToken();
+  env.FIREBASE_PROJECT_ID = "vibewave-test";
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => String(input).includes("securetoken@system.gserviceaccount.com")
+    ? new Response(JSON.stringify({ keys: [jwk] }), { status: 200 })
+    : new Response("unexpected URL", { status: 404 });
+  const writes = [];
+  env.DB.prepare = sql => ({ bind: (...params) => ({
+    first: async () => sql.includes("FROM users WHERE id") ? { id: "profile-1", account_status: "active" } : null,
+    run: async () => { writes.push({ sql, params }); return { success: true, meta: { changes: 1 } }; },
+    all: async () => ({ results: [] }),
+  }) });
+  try {
+    const response = await worker.fetch(new Request("https://api.test/api/reports", {
+      method: "POST",
+      headers: { Origin: "https://cloudflare-migration.vibewave-staging.pages.dev", Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      body: JSON.stringify({ target_type: "video", target_id: "video-1", reason: "This post contains harmful content." }),
+    }), env);
+    assert.equal(response.status, 201);
+    assert.equal((await response.json()).accepted, true);
+    assert.ok(writes.some(x => x.sql.includes("INSERT INTO reports") && x.params[2] === "video"));
+  } finally { globalThis.fetch = originalFetch; }
+});
+
