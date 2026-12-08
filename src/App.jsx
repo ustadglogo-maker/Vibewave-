@@ -643,12 +643,12 @@ function AdminPage(){
  const [section,setSection]=useState('Dashboard'),[access,setAccess]=useState('checking'),[message,setMessage]=useState(''),[adminEmail,setAdminEmail]=useState(''),[mobileNav,setMobileNav]=useState(false),[filter,setFilter]=useState('');
  const groups=[
   {name:'Overview',items:['Dashboard']},
-  {name:'People & safety',items:['User Management','Approvals Center','Appeals','Comment Moderation','Video Management','Safety Center','Verification']},
+  {name:'People & safety',items:['User Management','Approvals Center','Appeals','AI Moderation Center','Comment Moderation','Video Management','Safety Center','Verification']},
   {name:'Creator economy',items:['Admin Wallet','Data Earnings','Worldwide Withdrawals','Monetization Settings','Monetization Applications','Subscription','Finance','Ads']},
   {name:'Content & experiences',items:['Radio Management','Music Library','Templates','Live']},
   {name:'Platform operations',items:['AI Control Center','Approval Settings','Workers','Integrations Hub','Security Center','Feature Control','App Updates','Maintenance Mode','Backup','App Health','Company Settings']}
  ];
- const implemented=new Set(['Dashboard','User Management','Video Management','Comment Moderation','Radio Management','Safety Center','Feature Control','Company Settings','Integrations Hub']);
+ const implemented=new Set(['Dashboard','User Management','Video Management','Comment Moderation','AI Moderation Center','Radio Management','Safety Center','Feature Control','Company Settings','Integrations Hub']);
  useEffect(()=>{let alive=true;verifyAdminAccess().then(async()=>{if(!alive)return;setAccess('allowed');const {data}=await supabase.auth.getUser();if(alive)setAdminEmail(data?.user?.email||'Authorized administrator')}).catch(e=>{if(alive){setAccess('denied');setMessage(e.message||'Administrator access denied.')}});return()=>{alive=false}},[]);
  const logout=async()=>{try{await signOut();window.location.replace('/auth')}catch(e){setMessage(e.message||'Could not sign out safely.')}};
  const allItems=groups.flatMap(g=>g.items);
@@ -658,6 +658,7 @@ function AdminPage(){
   if(section==='User Management')return <UserManagementPanel/>;
   if(section==='Video Management')return <VideoModerationPanel/>;
   if(section==='Comment Moderation')return <CommentModerationPanel/>;
+  if(section==='AI Moderation Center')return <AiModerationCenter/>;
   if(section==='Radio Management')return <RadioManagementPanel/>;
   if(section==='Safety Center')return <SafetyReportsPanel/>;
   if(section==='Feature Control')return <RemoteFeaturePanel/>;
@@ -714,6 +715,62 @@ function RadioManagementPanel(){
  return <div className="space-y-4"><Card title={form.id?'Edit radio station':'Add radio station'}><div className="grid gap-3 sm:grid-cols-2"><label className="text-sm">Station name<input className="field mt-1" value={form.name} onChange={e=>setForm(v=>({...v,name:e.target.value}))} maxLength={120}/></label><label className="text-sm">Country<input className="field mt-1" value={form.country||''} onChange={e=>setForm(v=>({...v,country:e.target.value}))}/></label><label className="text-sm sm:col-span-2">Stream URL<input className="field mt-1" type="url" value={form.stream_url||''} onChange={e=>setForm(v=>({...v,stream_url:e.target.value}))} placeholder="https://…"/></label><label className="text-sm">Plan tier<select className="field mt-1" value={form.tier||'free'} onChange={e=>setForm(v=>({...v,tier:e.target.value}))}><option value="free">Free</option><option value="premium">Premium</option></select></label><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!form.is_active} onChange={e=>setForm(v=>({...v,is_active:e.target.checked}))}/>Active and visible to listeners</label></div><label className="mt-3 block text-sm">Audit reason<textarea className="field mt-1" rows="2" value={reason} onChange={e=>setReason(e.target.value)}/></label><div className="mt-4 flex gap-2"><button className="btn-primary" disabled={busy} onClick={save}>{busy?'Saving…':'Save station'}</button>{form.id&&<button className="rounded-full bg-white/10 px-4 py-2 text-sm" onClick={()=>setForm(blank)}>New station</button>}</div></Card><Card title="Radio catalogue"><div className="mb-3 flex items-center justify-between"><p className="muted text-xs">{loading?'Loading stations…':items.length+' configured station(s)'}</p><button onClick={load} className="rounded-full bg-white/10 px-3 py-2 text-xs">Refresh</button></div>{!loading&&!items.length&&<p className="muted text-sm">No stations have been configured yet.</p>}{items.map(s=><div key={s.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 py-3"><div className="min-w-0"><b className="text-sm">{s.name}</b><p className="muted truncate text-xs">{s.country||'Worldwide'} · {s.tier} · {s.is_active?'Active':'Inactive'}</p><p className="muted max-w-lg truncate text-xs">{s.stream_url}</p></div><button onClick={()=>edit(s)} className="rounded-full bg-white/10 px-3 py-2 text-xs">Edit</button></div>)}</Card>{message&&<p className="text-sm text-yellow-200">{message}</p>}</div>
 }
 
+function AiModerationCenter(){
+ const [queue,setQueue]=useState({comments:[],videos:[],reports:[],ads:[],other_approvals:[],totals:{}}),[loading,setLoading]=useState(true),[busy,setBusy]=useState(''),[reason,setReason]=useState('Reviewed against VibeWave Community Guidelines.'),[message,setMessage]=useState(''),[source,setSource]=useState('Cloudflare');
+ const load=async()=>{
+  setLoading(true);setMessage('');
+  try{
+   const {data:{session}}=await supabase.auth.getSession();
+   if(!session?.access_token)throw new Error('Your administrator session has expired. Sign in again.');
+   if(!cloudflarePublicReadsEnabled)throw new Error('Cloudflare staging mode is not enabled in this build.');
+   const result=await cloudflareApi.getAdminModerationQueue({accessToken:session.access_token});
+   setQueue({...result,totals:result.totals||{}});setSource('Cloudflare');
+  }catch(e){
+   try{
+    const {data,error}=await supabase.rpc('vw_admin_pending_comments');
+    if(error)throw error;
+    const comments=(data||[]).map(x=>typeof x==='string'?JSON.parse(x):x);
+    setQueue({comments,videos:[],reports:[],ads:[],other_approvals:[],totals:{comments:comments.length}});
+    setSource('Legacy Supabase comments only');
+    setMessage('Cloudflare administrator queue is not yet available for this account. Showing the existing Supabase comment queue only; other content categories are not represented here.');
+   }catch(f){setMessage(f.message||e.message||'Could not load moderation queue.')}
+  }finally{setLoading(false)}
+ };
+ useEffect(()=>{load()},[]);
+ const decide=async(item,decision)=>{
+  if(reason.trim().length<5){setMessage('Enter a moderation reason of at least 5 characters.');return}
+  setBusy(item.target_type+':'+item.id);
+  try{
+   const {data:{session}}=await supabase.auth.getSession();
+   if(!session?.access_token)throw new Error('Administrator session expired.');
+   await cloudflareApi.decideAdminModeration({targetType:item.target_type,targetId:item.id,decision,reason,accessToken:session.access_token});
+   setMessage('Decision saved and added to the administrator audit log.');
+   await load();
+  }catch(e){setMessage(e.message||'Could not save the moderation decision.')}
+  finally{setBusy('')}
+ };
+ const sections=[
+  ['Videos',queue.videos||[]],['Comments',queue.comments||[]],['Advertisements',queue.ads||[]],['Reports',queue.reports||[]],['Other approvals',queue.other_approvals||[]]
+ ];
+ const aiLabel=item=>item.ai_moderation_status||'AI status not recorded';
+ return <div className="space-y-4">
+  <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm font-semibold">AI screening + administrator final approval</p><p className="muted text-xs">Queue source: {source}. AI passing does not publish content; only an authorized admin can approve it.</p></div><button onClick={load} className="rounded-full bg-white/10 px-3 py-2 text-xs">Refresh all queues</button></div>
+  <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">{sections.map(([name,items])=><div key={name} className="rounded-xl border border-white/10 bg-white/5 p-3"><p className="muted text-xs">{name}</p><b className="text-xl">{items.length}</b></div>)}</div>
+  <textarea className="field" aria-label="Administrator moderation reason" value={reason} onChange={e=>setReason(e.target.value)} placeholder="Reason for approval or rejection"/>
+  {message&&<p className="rounded-xl border border-yellow-400/20 bg-yellow-400/5 p-3 text-sm text-yellow-100">{message}</p>}
+  {loading&&<p className="muted text-sm">Loading every moderation queue…</p>}
+  {!loading&&sections.map(([name,items])=><section key={name} className="space-y-3"><h3 className="text-sm font-semibold">{name} ({items.length})</h3>{items.length===0?<p className="panel p-3 muted text-xs">No pending {name.toLowerCase()}.</p>:items.map(item=><article key={item.id} className="panel space-y-2 p-4">
+   <div className="flex flex-wrap items-center justify-between gap-2"><b className="text-sm">{item.full_name||item.username||item.reporter_username||'VibeWave user'}</b><span className="muted text-xs">{item.created_at?new Date(item.created_at).toLocaleString():''}</span></div>
+   <p className="whitespace-pre-wrap break-words text-sm">{item.content||item.body||item.reason||item.title||'(No text supplied)'}</p>
+   {item.parent_caption&&<p className="muted text-xs">On video: {item.parent_caption}</p>}
+   {item.reported_type&&<p className="muted text-xs">Reported target: {item.reported_type} · {item.target_id}</p>}
+   <div className="flex flex-wrap gap-2 text-xs"><span className="rounded-full bg-white/10 px-2 py-1">Status: {item.moderation_status||'pending'}</span><span className="rounded-full bg-violet-400/10 px-2 py-1">AI: {aiLabel(item)}</span></div>
+   {item.ai_moderation_reason&&<p className="muted text-xs">AI assessment: {item.ai_moderation_reason}</p>}
+   {item.ai_moderation_labels&&<p className="muted text-xs">AI labels: {Array.isArray(item.ai_moderation_labels)?item.ai_moderation_labels.join(', '):item.ai_moderation_labels}</p>}
+   {['comment','video','ad'].includes(item.target_type)&&<div className="flex gap-2 pt-1"><button disabled={!!busy} onClick={()=>decide(item,'approved')} className="rounded-full bg-green-700 px-4 py-2 text-sm">Approve</button><button disabled={!!busy} onClick={()=>decide(item,'rejected')} className="rounded-full bg-red-800 px-4 py-2 text-sm">Reject</button></div>}
+  </article>)}</section>)}
+ </div>
+}
 function CommentModerationPanel(){
  const [items,setItems]=useState([]),[loading,setLoading]=useState(true),[reason,setReason]=useState('Reviewed against VibeWave Community Guidelines.'),[busy,setBusy]=useState(''),[message,setMessage]=useState('');
  const load=async()=>{setLoading(true);setMessage('');try{const {data,error}=await supabase.rpc('vw_admin_pending_comments');if(error)throw error;setItems((data||[]).map(x=>typeof x==='string'?JSON.parse(x):x))}catch(e){setMessage(e.message||'Could not load pending comments.')}finally{setLoading(false)}};
