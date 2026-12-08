@@ -114,8 +114,15 @@ function wrapUser(user) {
   return wrapped
 }
 
-function makeSession(user) {
-  return user ? user.getIdToken().then(access_token => ({ user: wrapUser(user), access_token })) : Promise.resolve(null)
+async function makeSession(user) {
+  if (!user) return null
+  await reload(user)
+  if (user.emailVerified) {
+    let profileId = null
+    try { profileId = window.localStorage.getItem(PROFILE_ID_KEY) } catch {}
+    if (!profileId) await provisionVerifiedUser(user)
+  }
+  return { user: wrapUser(user), access_token: await user.getIdToken() }
 }
 
 export async function signUpWithEmail({ email, password, profile, emailRedirectTo }) {
@@ -159,14 +166,20 @@ export function onAuthStateChange(callback) {
     try {
       callback(user ? 'SIGNED_IN' : 'SIGNED_OUT', await makeSession(user))
     } catch {
-      callback(user ? 'SIGNED_IN' : 'SIGNED_OUT', user ? { user, access_token: null } : null)
+      callback(user ? 'SIGNED_IN' : 'SIGNED_OUT', user?.emailVerified ? null : (user ? { user: wrapUser(user), access_token: null } : null))
     }
   })
   return { data: { subscription: { unsubscribe } } }
 }
 
 export async function getUser() {
-  return { data: { user: wrapUser(auth().currentUser) }, error: null }
+  const user = auth().currentUser
+  if (user?.emailVerified) {
+    let profileId = null
+    try { profileId = window.localStorage.getItem(PROFILE_ID_KEY) } catch {}
+    if (!profileId) await provisionVerifiedUser(user)
+  }
+  return { data: { user: wrapUser(user) }, error: null }
 }
 
 export async function signOut() {
