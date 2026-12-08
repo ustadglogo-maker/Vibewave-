@@ -185,6 +185,89 @@ async function socialState(env, user, url) {
   return { liked_video_ids: (likes.results || []).map(x => x.video_id), followed_creator_ids: (follows.results || []).map(x => x.followed_id), saved_video_ids: (saved.results || []).map(x => x.video_id) };
 }
 
+
+async function myCreatorDashboard(env, user) {
+  if (!await requireActiveD1User(env, user.id)) return { error: "Active account required", status: 403 };
+  const profile = await env.DB.prepare(`
+    SELECT id, email, username, full_name, city, bio, avatar_url, cover_url,
+      website_url, app_url, presence_visibility, is_verified, created_at, account_status
+    FROM users WHERE id = ? LIMIT 1
+  `).bind(user.id).first();
+  if (!profile) return { error: "Profile not found", status: 404 };
+  const [counts, videos, saved, liked] = await Promise.all([
+    env.DB.prepare(`
+      SELECT
+        (SELECT COUNT(*) FROM follows WHERE followed_id = ?) AS followers,
+        (SELECT COUNT(*) FROM follows WHERE follower_id = ?) AS following,
+        (SELECT COUNT(*) FROM likes l JOIN videos v ON v.id = l.video_id WHERE v.user_id = ?) AS likes
+    `).bind(user.id, user.id, user.id).first(),
+    env.DB.prepare(`
+      SELECT id, media_key, media_type, thumbnail_key, title, caption, moderation_status,
+        moderation_reason, view_count, is_sensitive, ai_generated_status, fact_check_status,
+        fact_check_reason, fact_check_sources, created_at
+      FROM videos WHERE user_id = ? ORDER BY created_at DESC LIMIT 60
+    `).bind(user.id).all(),
+    env.DB.prepare(`
+      SELECT v.id, v.media_key, v.media_type, v.thumbnail_key, v.title, v.caption,
+        v.moderation_status, v.view_count, v.created_at
+      FROM saved_videos s JOIN videos v ON v.id = s.video_id
+      WHERE s.user_id = ? AND v.moderation_status = 'approved' AND v.shadow_hidden = 0
+      ORDER BY s.created_at DESC LIMIT 60
+    `).bind(user.id).all(),
+    env.DB.prepare(`
+      SELECT v.id, v.media_key, v.media_type, v.thumbnail_key, v.title, v.caption,
+        v.moderation_status, v.view_count, v.created_at
+      FROM likes l JOIN videos v ON v.id = l.video_id
+      WHERE l.user_id = ? AND v.moderation_status = 'approved' AND v.shadow_hidden = 0
+      ORDER BY l.created_at DESC LIMIT 60
+    `).bind(user.id).all(),
+  ]);
+  const mediaUrl = (key, approved) => key && approved ? "/media/" + encodeURIComponent(key) : "";
+  const mapVideo = (video) => ({
+    ...video,
+    media_url: mediaUrl(video.media_key, video.moderation_status === "approved"),
+    thumbnail_url: mediaUrl(video.thumbnail_key, video.moderation_status === "approved"),
+  });
+  return {
+    profile: {
+      ...profile,
+      is_verified: Boolean(profile.is_verified),
+      followers: Number(counts?.followers || 0),
+      following: Number(counts?.following || 0),
+      likes: Number(counts?.likes || 0),
+    },
+    videos: (videos.results || []).map(mapVideo),
+    saved_videos: (saved.results || []).map(mapVideo),
+    liked_videos: (liked.results || []).map(mapVideo),
+  };
+}
+
+async function submitUserReport(env, user, input) {
+  if (!await requireActiveD1User(env, user.id)) return { error: "Active account required", status: 403 };
+  const targetType = String(input?.target_type || "");
+  const targetId = String(input?.target_id || "");
+  const reason = typeof input?.reason === "string" ? input.reason.trim() : "";
+  if (!["video", "comment", "user", "message", "other"].includes(targetType)) return { error: "Choose a valid report category.", status: 400 };
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(targetId)) return { error: "Invalid report target.", status: 400 };
+  if (reason.length < 10 || reason.length > 1000) return { error: "Explain the concern in 10–1,000 characters.", status: 400 };
+  const targetTable = { video: "videos", comment: "comments", user: "users" }[targetType];
+  if (targetTable) {
+    const exists = await env.DB.prepare("SELECT id FROM " + targetTable + " WHERE id = ? LIMIT 1").bind(targetId).first();
+    if (!exists) return { error: "The item you are reporting could not be found.", status: 404 };
+  }
+  const duplicate = await env.DB.prepare(`
+    SELECT id FROM reports WHERE reporter_id = ? AND target_type = ? AND target_id = ?
+      AND status IN ('open','reviewing') LIMIT 1
+  `).bind(user.id, targetType, targetId).first();
+  if (duplicate) return { accepted: true, report_id: duplicate.id, duplicate: true };
+  const id = crypto.randomUUID();
+  await env.DB.prepare(`
+    INSERT INTO reports (id, reporter_id, target_type, target_id, reason, status)
+    VALUES (?, ?, ?, ?, ?, 'open')
+  `).bind(id, user.id, targetType, targetId, reason).run();
+  return { accepted: true, report_id: id, status: 201 };
+}
+
 async function createLiveKitToken(env, user, room) {
   const now = Math.floor(Date.now() / 1000);
   const header = base64Url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
@@ -1169,6 +1252,25 @@ export default {
         const user = await authenticatedUser(request, env);
         if (!user) return json({ error: "Sign in to abort this upload." }, 401, origin);
         const result = await abortMultipartMediaUpload(env, user, multipartAbortMatch[1]);
+        return json(result, result.status || 200, origin);
+      }
+      if (url.pathname === "/api/me/creator-dashboard" && request.method === "GET") {
+        const user = await authenticatedUser(request, env);
+        if (!user) return json({ error: "Sign in to view your creator dashboard." }, 401, origin);
+        const result = await myCreatorDashboard(env, user);
+        return json(result, result.status || 200, origin);
+      }
+      if (url.pathname === "/api/reports" && request.method === "POST") {
+        if (!isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required." }, 403, origin);
+        const user = await authenticatedUser(request, env);
+        if (!user) return json({ error: "Sign in to submit a report." }, 401, origin);
+        let input;
+        try {
+          const raw = await request.text();
+          if (raw.length > 4096) return json({ error: "Request is too large." }, 413, origin);
+          input = JSON.parse(raw || "{}");
+        } catch { return json({ error: "Invalid JSON request." }, 400, origin); }
+        const result = await submitUserReport(env, user, input);
         return json(result, result.status || 200, origin);
       }
       if (url.pathname === "/api/me/profile" && request.method === "GET") {
