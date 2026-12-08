@@ -1002,7 +1002,7 @@ export default {
       }
       if (url.pathname === "/api/auth/provision" && request.method === "POST") {
         if (!isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required." }, 403, origin);
-        const bearer = (request.headers.get("Authorization") || "").match(/^Bearer\\s+(.+)$/i)?.[1];
+        const bearer = (request.headers.get("Authorization") || "").match(/^Bearer\s+(.+)$/i)?.[1];
         if (!bearer) return json({ error: "A verified Firebase sign-in is required." }, 401, origin);
         const claims = await verifyFirebaseClaims(bearer, env);
         if (!claims) return json({ error: "Verify your email address and sign in again before creating your VibeWave profile." }, 401, origin);
@@ -1046,7 +1046,7 @@ export default {
           return json({ user: { id: user.id, email: user.email, username: user.username, full_name: user.full_name, account_status: user.account_status, is_verified: true } }, 200, origin);
         } catch (error) {
           const message = String(error?.message || "");
-          if (/UNIQUE constraint failed: users\\.(username|email)/i.test(message)) return json({ error: "That username or email is already in use. Sign in or choose another username." }, 409, origin);
+          if (/UNIQUE constraint failed: users\.(username|email)/i.test(message)) return json({ error: "That username or email is already in use. Sign in or choose another username." }, 409, origin);
           throw error;
         }
       }
