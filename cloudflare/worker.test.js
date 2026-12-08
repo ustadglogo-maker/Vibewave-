@@ -512,7 +512,7 @@ test("Cloudflare comment creation publishes immediately while AI screening runs 
     const insert = writes.find(entry => entry.sql.includes("INSERT INTO comments"));
     assert.ok(insert);
     assert.ok(insert.sql.includes("ai_moderation_status"));
-    assert.equal(insert.params[4], "approved");
+    assert.ok(insert.sql.includes("'approved'"));
   } finally {
     globalThis.fetch = originalFetch;
   }
