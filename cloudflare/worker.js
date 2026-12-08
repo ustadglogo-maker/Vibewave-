@@ -316,6 +316,32 @@ async function publicFeed(env, url, user = null) {
 }
 
 
+async function createVideoComment(env, user, videoId, body) {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(videoId)) return { error: "Invalid video id", status: 400 };
+  if (typeof body !== "string") return { error: "Comment text is required", status: 400 };
+  const text = body.trim();
+  if (!text || text.length > 1000) return { error: "Comment must contain 1–1000 characters", status: 400 };
+  if (!await requireActiveD1User(env, user.id)) return { error: "Account is not yet migrated to VibeWave Cloudflare services", status: 409 };
+  const video = await env.DB.prepare(`
+    SELECT v.id FROM videos v
+    JOIN users u ON u.id = v.user_id
+    WHERE v.id = ? AND v.moderation_status = 'approved' AND v.shadow_hidden = 0
+      AND u.account_status = 'active'
+    LIMIT 1
+  `).bind(videoId).first();
+  if (!video) return { error: "Video not found or unavailable", status: 404 };
+  const id = crypto.randomUUID();
+  await env.DB.prepare(`
+    INSERT INTO comments (id, video_id, user_id, body, moderation_status)
+    VALUES (?, ?, ?, ?, 'pending')
+  `).bind(id, videoId, user.id, text).run();
+  return {
+    comment: { id, video_id: videoId, body: text, moderation_status: "pending" },
+    message: "Comment submitted for review.",
+    status: 201,
+  };
+}
+
 async function publicVideoComments(env, videoId, url) {
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(videoId)) {
     return { error: "Invalid video id", status: 400 };
@@ -548,6 +574,21 @@ export default {
       const commentsMatch = url.pathname.match(/^\/api\/videos\/([^/]+)\/comments$/);
       if (commentsMatch && request.method === "GET") {
         const result = await publicVideoComments(env, commentsMatch[1], url);
+        return json(result, result.status || 200, origin);
+      }
+      if (commentsMatch && request.method === "POST") {
+        if (!isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required" }, 403, origin);
+        const user = await authenticatedUser(request, env);
+        if (!user) return json({ error: "Sign in to comment" }, 401, origin);
+        let input;
+        try {
+          const raw = await request.text();
+          if (raw.length > 4096) return json({ error: "Request is too large" }, 413, origin);
+          input = JSON.parse(raw || "{}");
+        } catch {
+          return json({ error: "Invalid JSON request" }, 400, origin);
+        }
+        const result = await createVideoComment(env, user, commentsMatch[1], input.body);
         return json(result, result.status || 200, origin);
       }
       const profileVideosMatch = url.pathname.match(/^\/api\/profiles\/([^/]+)\/videos$/);
