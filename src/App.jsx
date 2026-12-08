@@ -224,7 +224,7 @@ function ProfilePage(){
   const [tab,setTab]=useState('Videos')
   const [user,setUser]=useState(null)
   const [profile,setProfile]=useState(null)
-  const [draft,setDraft]=useState({username:'',full_name:'',city:'',bio:'',avatar_url:'',cover_url:'',presence_visibility:'everyone'})
+  const [draft,setDraft]=useState({username:'',full_name:'',city:'',bio:'',avatar_url:'',cover_url:'',website_url:'',app_url:'',presence_visibility:'everyone'})
   const [editing,setEditing]=useState(false)
   const [loading,setLoading]=useState(true)
   const [saving,setSaving]=useState(false)
@@ -241,7 +241,7 @@ function ProfilePage(){
       if(!sessionUser){if(active){setUser(null);setProfile(null);setLoading(false)}return}
       setUser(sessionUser)
       const {data,error}=await supabase.from('users')
-        .select('username,full_name,city,bio,avatar_url,cover_url,presence_visibility,is_verified,phone_verified,created_at')
+        .select('username,full_name,city,bio,avatar_url,cover_url,website_url,app_url,presence_visibility,is_verified,phone_verified,created_at')
         .eq('id',sessionUser.id).maybeSingle()
       if(!active)return
       if(error){setNotice(error.message);setLoading(false);return}
@@ -267,6 +267,8 @@ function ProfilePage(){
         bio:row.bio||'',
         avatar_url:row.avatar_url||'',
         cover_url:row.cover_url||'',
+        website_url:row.website_url||'',
+        app_url:row.app_url||'',
         presence_visibility:row.presence_visibility||'everyone',
       })
       setLoading(false)
@@ -284,7 +286,7 @@ function ProfilePage(){
     const username=draft.username.trim().toLowerCase()
     if(!/^[a-z0-9_]{3,24}$/.test(username)){setNotice('Username must be 3–24 characters using letters, numbers or underscores.');return}
     if(draft.bio.length>300){setNotice('Your bio must be 300 characters or fewer.');return}
-    for(const key of ['avatar_url','cover_url']){
+    for(const key of ['avatar_url','cover_url','website_url','app_url']){
       const value=draft[key].trim()
       if(value){try{const parsed=new URL(value);if(!['https:','http:'].includes(parsed.protocol))throw new Error()}catch{setNotice('Photo and cover links must be valid HTTP or HTTPS URLs.');return}}
     }
@@ -297,6 +299,8 @@ function ProfilePage(){
         bio:draft.bio.trim(),
         avatar_url:draft.avatar_url.trim()||null,
         cover_url:draft.cover_url.trim()||null,
+        website_url:draft.website_url.trim()||null,
+        app_url:draft.app_url.trim()||null,
         presence_visibility:draft.presence_visibility,
       }
       const {data,error}=await supabase.from('users').update(payload).eq('id',user.id)
@@ -343,9 +347,11 @@ function ProfilePage(){
         <label className="block text-sm">Bio<textarea className="field mt-1" rows="3" maxLength={300} value={draft.bio} onChange={e=>change('bio',e.target.value)} placeholder="Tell people a little about yourself."/></label>
         <label className="block text-sm">Profile photo URL<input className="field mt-1" type="url" value={draft.avatar_url} onChange={e=>change('avatar_url',e.target.value)} placeholder="https://…"/></label>
         <label className="block text-sm">Cover photo URL<input className="field mt-1" type="url" value={draft.cover_url} onChange={e=>change('cover_url',e.target.value)} placeholder="https://…"/></label>
+        <label className="block text-sm">Website link<input className="field mt-1" type="url" value={draft.website_url} onChange={e=>change('website_url',e.target.value)} placeholder="https://yourwebsite.com"/></label>
+        <label className="block text-sm">Your app link<input className="field mt-1" type="url" value={draft.app_url} onChange={e=>change('app_url',e.target.value)} placeholder="https://yourapp.com or app-store link"/></label>
         <label className="block text-sm">Online presence<select className="field mt-1" value={draft.presence_visibility} onChange={e=>change('presence_visibility',e.target.value)}><option value="everyone">Everyone</option><option value="followers">Followers only</option><option value="hidden">Hidden</option></select></label>
         <button className="btn-primary w-full" type="submit" disabled={saving}>{saving?'Saving…':'Save profile'}</button>
-        <p className="muted text-xs">Profile and cover image uploads will be added with secure media storage. For now, you can use image URLs.</p>
+        <p className="muted text-xs">Add your personal website and app links. Only HTTP or HTTPS links are accepted.</p>
       </form>
     </Card>}
     {notice&&<p className="mt-3 rounded-xl bg-white/5 p-3 text-sm text-purple-200" role="status">{notice}</p>}
@@ -390,12 +396,12 @@ function PublicProfilePage(){
     }
     if(!supabase)throw new Error('Creator profiles are temporarily unavailable.')
     const {data:creator,error:profileError}=await supabase.from('users')
-     .select('id,username,full_name,avatar_url,cover_url,bio,is_verified,created_at,account_status')
+     .select('id,username,full_name,avatar_url,cover_url,bio,website_url,app_url,is_verified,created_at,account_status')
      .eq('username',username).eq('account_status','active').maybeSingle()
     if(profileError)throw profileError
     if(!creator)throw new Error('This creator profile could not be found.')
     const {data:rows,error:videosError}=await supabase.from('videos')
-     .select('id,title,caption,media_type,media_url,thumbnail_url,view_count,created_at')
+     .select('id,title,caption,media_type,media_url,thumbnail_url,view_count,created_at,ai_generated_status,fact_check_status,fact_check_reason,fact_check_sources')
      .eq('user_id',creator.id).eq('moderation_status','approved').order('created_at',{ascending:false}).limit(30)
     if(videosError)throw videosError
     const visibleVideos=await Promise.all((rows||[]).map(async video=>{
@@ -412,7 +418,7 @@ function PublicProfilePage(){
  if(loading)return <><PageHeading title="Creator profile" sub="Loading public creator details…"/><Card title="Please wait"><p className="muted text-sm">Loading approved posts.</p></Card></>
  if(error||!profile)return <><PageHeading title="Creator profile" sub="Public VibeWave creator page."/><Card title="Profile unavailable"><p className="muted text-sm">{error||'This creator profile could not be found.'}</p><Link className="btn-primary mt-4 inline-flex" to="/app">Back to VibeWave</Link></Card></>
  const joined=profile.created_at?new Date(profile.created_at).toLocaleDateString(undefined,{month:'short',year:'numeric'}):''
- return <><PageHeading title={profile.full_name||'VibeWave creator'} sub={'@'+profile.username}/><section className="overflow-hidden rounded-2xl border border-white/10 bg-white/5"><div className="h-36 bg-gradient-to-r from-purple-950 via-purple-700 to-yellow-600">{profile.cover_url&&<img src={profile.cover_url} alt="" className="h-full w-full object-cover"/>}</div><div className="px-5 pb-5"><div className="-mt-12"><div className="grid h-24 w-24 place-items-center overflow-hidden rounded-full border-4 border-black bg-purple-800 text-3xl font-black">{profile.avatar_url?<img src={profile.avatar_url} alt="" className="h-full w-full object-cover"/>:(profile.full_name||profile.username||'V').slice(0,1).toUpperCase()}</div></div><h2 className="mt-3 text-2xl font-black">{profile.full_name||'VibeWave creator'}</h2><p className="muted text-sm">@{profile.username}</p>{profile.is_verified&&<span className="mt-2 inline-flex rounded-full bg-blue-500/15 px-3 py-1 text-xs text-blue-300">Verified creator</span>}{profile.bio&&<p className="mt-3 whitespace-pre-wrap text-sm">{profile.bio}</p>}{joined&&<p className="muted mt-3 text-xs">Joined {joined}</p>}<p className="muted mt-3 text-xs">{Number(profile.video_count??videos.length).toLocaleString()} approved posts · {Number(profile.follower_count||0).toLocaleString()} followers</p></div></section><div className="mb-3 mt-6 flex items-center justify-between"><h2 className="text-lg font-bold">Approved posts</h2><span className="muted text-xs">{videos.length} shown</span></div>{!videos.length?<Card title="No public posts yet"><p className="muted text-sm">This creator has no approved posts to show right now.</p></Card>:<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{videos.map(video=><article key={video.id} className="overflow-hidden rounded-xl border border-white/10 bg-white/5">{video.media_url||video.preview_url?<>{video.media_type==='image'?<img src={video.preview_url||video.media_url} alt={video.caption||'Creator post'} className="max-h-[65vh] w-full bg-black object-contain"/>:<video src={video.preview_url||video.media_url} poster={video.thumbnail_url||undefined} controls playsInline preload="metadata" className="max-h-[65vh] w-full bg-black object-contain"/>}</>:<div className="bg-black p-8 text-center text-sm text-zinc-400">Media is unavailable.</div>}<div className="p-3"><p className="whitespace-pre-wrap text-sm">{video.caption||video.title||''}</p><p className="muted mt-2 text-xs">{Number(video.view_count||0).toLocaleString()} views · {new Date(video.created_at).toLocaleDateString()}</p></div></article>)}</div>}<Link className="mt-6 inline-flex rounded-full bg-white/10 px-4 py-2 text-sm" to="/app">Explore VibeWave</Link></>
+ return <><PageHeading title={profile.full_name||'VibeWave creator'} sub={'@'+profile.username}/><section className="overflow-hidden rounded-2xl border border-white/10 bg-white/5"><div className="h-36 bg-gradient-to-r from-purple-950 via-purple-700 to-yellow-600">{profile.cover_url&&<img src={profile.cover_url} alt="" className="h-full w-full object-cover"/>}</div><div className="px-5 pb-5"><div className="-mt-12"><div className="grid h-24 w-24 place-items-center overflow-hidden rounded-full border-4 border-black bg-purple-800 text-3xl font-black">{profile.avatar_url?<img src={profile.avatar_url} alt="" className="h-full w-full object-cover"/>:(profile.full_name||profile.username||'V').slice(0,1).toUpperCase()}</div></div><h2 className="mt-3 text-2xl font-black">{profile.full_name||'VibeWave creator'}</h2><p className="muted text-sm">@{profile.username}</p>{profile.is_verified&&<span className="mt-2 inline-flex rounded-full bg-blue-500/15 px-3 py-1 text-xs text-blue-300">Verified creator</span>}{profile.bio&&<p className="mt-3 whitespace-pre-wrap text-sm">{profile.bio}</p>}{(profile.website_url||profile.app_url)&&<div className="mt-3 flex flex-wrap gap-2 text-sm">{profile.website_url&&<a href={profile.website_url} target="_blank" rel="noopener noreferrer" className="rounded-full bg-white/10 px-3 py-2 text-sky-300">Website ↗</a>}{profile.app_url&&<a href={profile.app_url} target="_blank" rel="noopener noreferrer" className="rounded-full bg-white/10 px-3 py-2 text-purple-300">My app ↗</a>}</div>}{joined&&<p className="muted mt-3 text-xs">Joined {joined}</p>}<p className="muted mt-3 text-xs">{Number(profile.video_count??videos.length).toLocaleString()} approved posts · {Number(profile.follower_count||0).toLocaleString()} followers</p></div></section><div className="mb-3 mt-6 flex items-center justify-between"><h2 className="text-lg font-bold">Approved posts</h2><span className="muted text-xs">{videos.length} shown</span></div>{!videos.length?<Card title="No public posts yet"><p className="muted text-sm">This creator has no approved posts to show right now.</p></Card>:<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{videos.map(video=><article key={video.id} className="overflow-hidden rounded-xl border border-white/10 bg-white/5">{video.media_url||video.preview_url?<>{video.media_type==='image'?<img src={video.preview_url||video.media_url} alt={video.caption||'Creator post'} className="max-h-[65vh] w-full bg-black object-contain"/>:<video src={video.preview_url||video.media_url} poster={video.thumbnail_url||undefined} controls playsInline preload="metadata" className="max-h-[65vh] w-full bg-black object-contain"/>}</>:<div className="bg-black p-8 text-center text-sm text-zinc-400">Media is unavailable.</div>}<div className="p-3"><p className="whitespace-pre-wrap text-sm">{video.caption||video.title||''}</p>{(video.fact_check_status==='likely_false'||video.fact_check_status==='potential_misinformation')&&<details className="mt-3 rounded-xl border border-red-500/50 bg-red-950/30 p-3"><summary className="cursor-pointer list-none"><span className="inline-flex rounded-full bg-red-600 px-3 py-1 text-xs font-black tracking-wide text-white">FAKE NEWS</span><span className="ml-2 text-xs text-red-200">AI safety signal · tap for details</span></summary><p className="mt-2 text-xs text-red-100">{video.fact_check_reason||'AI detected claims that may be misleading. This is an automated signal, not a final fact-check verdict.'}</p>{Array.isArray(video.fact_check_sources)&&video.fact_check_sources.length>0&&<ul className="mt-2 space-y-1 text-xs">{video.fact_check_sources.map((source,index)=><li key={index}><a href={typeof source==='string'?source:source.url} target="_blank" rel="noopener noreferrer" className="underline">{typeof source==='string'?source:(source.title||source.url)}</a></li>)}</ul>}</details>}{video.ai_generated_status==='likely_ai'&&<span className="mt-2 inline-flex rounded-full border border-violet-400/40 bg-violet-500/15 px-3 py-1 text-xs font-semibold text-violet-200">AI-GENERATED WRITING · likely</span>}<p className="muted mt-2 text-xs">{Number(video.view_count||0).toLocaleString()} views · {new Date(video.created_at).toLocaleDateString()}</p></div></article>)}</div>}<Link className="mt-6 inline-flex rounded-full bg-white/10 px-4 py-2 text-sm" to="/app">Explore VibeWave</Link></>
 }
 function SettingsPage(){return <><PageHeading title="Settings & Privacy" sub="Your account settings and privacy controls."/><Card title="Account deletion and data export"><p className="muted text-sm">Secure data export, account deactivation and permanent account deletion are not yet connected to verified server-side workflows. No local-only button will claim to delete or export your data.</p><p className="mt-3 text-xs text-yellow-200">You can contact support@ustadgglobalservices.com for account assistance while these controls are being completed.</p></Card><Card title="Safety preferences"><p className="muted text-sm">Kids Safe Mode, presence controls and personalized safety preferences will be available after persistent account settings are implemented.</p></Card></>}
 function AIControlPanel(){return <div className="space-y-4"><Card title="AI moderation service unavailable"><p className="muted text-sm">No AI scanning is currently connected. The switches and activity feed are intentionally hidden so the platform does not claim to scan content when it cannot.</p><p className="mt-3 text-xs text-yellow-200">Before public uploads are enabled, connect and test image/video moderation, child-safety escalation, fake-news review, appeals and audit logging. Human review remains required.</p></Card></div>}
