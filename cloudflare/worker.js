@@ -725,6 +725,71 @@ async function publicProfileVideos(env, username, url) {
   };
 }
 
+async function uploadMediaAsset(env, user, request, url) {
+  if (!user || user.account_status !== "active") return { error: "An active account is required", status: 403 };
+  const contentType = (request.headers.get("Content-Type") || "application/octet-stream").split(";")[0].trim().toLowerCase();
+  const allowed = /^(image\/(jpeg|png|webp|gif|avif)|video\/(mp4|webm|quicktime)|audio\/(mpeg|mp4|wav|ogg|webm|aac)|application\/(pdf|zip|vnd.openxmlformats-officedocument\.[a-zA-Z0-9.-]+))$/;
+  if (!allowed.test(contentType)) return { error: "This file type is not supported.", status: 415 };
+  const length = Number(request.headers.get("Content-Length") || 0);
+  const maxBytes = 90 * 1024 * 1024;
+  if (!Number.isFinite(length) || length < 1 || length > maxBytes) return { error: "File size must be between 1 byte and 90 MB for this upload route.", status: 413 };
+  const originalName = (url.searchParams.get("filename") || "upload").replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120);
+  const id = crypto.randomUUID();
+  const key = "users/" + user.id + "/" + id + "/" + originalName;
+  await env.MEDIA.put(key, request.body, {
+    httpMetadata: { contentType, contentDisposition: "inline; filename=\"" + originalName + "\"" },
+    customMetadata: { ownerId: user.id, assetId: id },
+  });
+  try {
+    await env.DB.prepare("INSERT INTO media_assets (id, user_id, object_key, original_name, content_type, size_bytes) VALUES (?, ?, ?, ?, ?, ?)")
+      .bind(id, user.id, key, originalName, contentType, length).run();
+  } catch (error) {
+    await env.MEDIA.delete(key).catch(() => {});
+    throw error;
+  }
+  return { asset: { id, filename: originalName, content_type: contentType, size_bytes: length }, status: 201 };
+}
+
+async function getOwnedMediaAsset(env, user, assetId, request) {
+  if (!user || user.account_status !== "active") return { error: "Authentication required", status: 401 };
+  if (!/^[a-f0-9-]{36}$/i.test(assetId)) return { error: "Invalid media id", status: 400 };
+  const asset = await env.DB.prepare("SELECT id, object_key, content_type, original_name, size_bytes FROM media_assets WHERE id = ? AND user_id = ? LIMIT 1").bind(assetId, user.id).first();
+  if (!asset) return { error: "Media not found", status: 404 };
+  const rangeHeader = request.headers.get("Range");
+  let object, status = 200;
+  const safeName = asset.original_name.replace(/[^a-zA-Z0-9._-]/g, "_");
+  const headers = new Headers({
+    "content-type": asset.content_type || "application/octet-stream",
+    "content-disposition": "inline; filename=\"" + safeName + "\"",
+    "accept-ranges": "bytes", "cache-control": "private, no-store", "x-content-type-options": "nosniff",
+  });
+  if (rangeHeader) {
+    const match = rangeHeader.match(/^bytes=(\d*)-(\d*)$/);
+    if (!match) return { error: "Invalid byte range", status: 416 };
+    const start = match[1] ? Number(match[1]) : Math.max(0, asset.size_bytes - Number(match[2] || 0));
+    const end = match[1] ? Math.min(asset.size_bytes - 1, Number(match[2] || asset.size_bytes - 1)) : asset.size_bytes - 1;
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start || start >= asset.size_bytes) return { error: "Requested range is not satisfiable", status: 416 };
+    object = await env.MEDIA.get(asset.object_key, { range: { offset: start, length: end - start + 1 } });
+    headers.set("content-range", "bytes " + start + "-" + end + "/" + asset.size_bytes);
+    headers.set("content-length", String(end - start + 1));
+    status = 206;
+  } else {
+    object = await env.MEDIA.get(asset.object_key);
+    headers.set("content-length", String(asset.size_bytes));
+  }
+  if (!object) return { error: "Media not found", status: 404 };
+  return { response: new Response(object.body, { status, headers }) };
+}
+
+async function deleteOwnedMediaAsset(env, user, assetId) {
+  if (!user || user.account_status !== "active") return { error: "Authentication required", status: 401 };
+  const asset = await env.DB.prepare("SELECT object_key FROM media_assets WHERE id = ? AND user_id = ? LIMIT 1").bind(assetId, user.id).first();
+  if (!asset) return { error: "Media not found", status: 404 };
+  await env.MEDIA.delete(asset.object_key);
+  await env.DB.prepare("DELETE FROM media_assets WHERE id = ? AND user_id = ?").bind(assetId, user.id).run();
+  return { deleted: true };
+}
+
 export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get("Origin");
@@ -913,6 +978,27 @@ export default {
       const profileMatch = url.pathname.match(/^\/api\/profiles\/([^/]+)$/);
       if (profileMatch && request.method === "GET") {
         const result = await publicProfile(env, profileMatch[1]);
+        return json(result, result.status || 200, origin);
+      }
+      if (url.pathname === "/api/media/upload" && request.method === "POST") {
+        if (!isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required." }, 403, origin);
+        const user = await authenticatedUser(request, env);
+        if (!user) return json({ error: "Sign in to upload files." }, 401, origin);
+        const result = await uploadMediaAsset(env, user, request, url);
+        return json(result, result.status || 200, origin);
+      }
+      const ownedMediaMatch = url.pathname.match(/^\/api\/media\/([a-f0-9-]{36})$/i);
+      if (ownedMediaMatch && request.method === "GET") {
+        const user = await authenticatedUser(request, env);
+        if (!user) return json({ error: "Sign in to access this file." }, 401, origin);
+        const result = await getOwnedMediaAsset(env, user, ownedMediaMatch[1], request);
+        return result.response || json(result, result.status || 200, origin);
+      }
+      if (ownedMediaMatch && request.method === "DELETE") {
+        if (!isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required." }, 403, origin);
+        const user = await authenticatedUser(request, env);
+        if (!user) return json({ error: "Sign in to delete this file." }, 401, origin);
+        const result = await deleteOwnedMediaAsset(env, user, ownedMediaMatch[1]);
         return json(result, result.status || 200, origin);
       }
       if (url.pathname.startsWith("/media/") && request.method === "GET") {
