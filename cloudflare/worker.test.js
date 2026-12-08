@@ -775,3 +775,131 @@ test("admin moderation decision is audited and requires a D1 administrator", asy
   assert.ok(writes.some(entry => entry.sql.includes("INSERT INTO admin_action_audit")));
 });
 
+
+
+test("LiveKit accepts a verified Firebase ID token only when it matches an active D1 account", async () => {
+  const { env, calls } = makeEnv();
+  env.FIREBASE_PROJECT_ID = "vibewave-test";
+  env.LIVEKIT_API_KEY = "firebase-test-key";
+  env.LIVEKIT_API_SECRET = "firebase-test-secret";
+  env.LIVEKIT_URL = "wss://livekit.example.test";
+
+  const keyPair = await crypto.subtle.generateKey(
+    { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+    true,
+    ["sign", "verify"],
+  );
+  const jwk = { ...(await crypto.subtle.exportKey("jwk", keyPair.publicKey)), kid: "firebase-test-kid", use: "sig", kty: "RSA" };
+  const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const header = encode({ alg: "RS256", typ: "JWT", kid: "firebase-test-kid" });
+  const now = Math.floor(Date.now() / 1000);
+  const claims = encode({
+    iss: "https://securetoken.google.com/vibewave-test",
+    aud: "vibewave-test",
+    sub: "firebase-uid-123",
+    email: "creator@example.test",
+    email_verified: true,
+    exp: now + 300,
+    iat: now,
+    auth_time: now,
+  });
+  const unsigned = header + "." + claims;
+  const signature = await crypto.subtle.sign(
+    "RSASSA-PKCS1-v1_5",
+    keyPair.privateKey,
+    new TextEncoder().encode(unsigned),
+  );
+  const token = unsigned + "." + Buffer.from(signature).toString("base64url");
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => {
+    if (String(input).includes("securetoken@system.gserviceaccount.com")) {
+      return new Response(JSON.stringify({ keys: [jwk] }), { status: 200 });
+    }
+    return new Response("unexpected URL", { status: 404 });
+  };
+  env.DB.prepare = sql => ({
+    bind: (...params) => ({
+      first: async () => {
+        if (sql.includes("WHERE email = ?")) return {
+          id: "d1-user-123", username: "creator", full_name: "Creator", account_status: "active",
+        };
+        if (sql.includes("firebase_uid = ?")) return {
+          id: "d1-user-123", username: "creator", full_name: "Creator", account_status: "active",
+        };
+        return { ok: 1 };
+      },
+      run: async () => ({ success: true }),
+    }),
+  });
+
+  try {
+    const response = await worker.fetch(new Request("https://api.test/api/livekit/token", {
+      method: "POST",
+      headers: {
+        Origin: "https://cloudflare-migration.vibewave-staging.pages.dev",
+        Authorization: "Bearer " + token,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ room: "firebase-room" }),
+    }), env);
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.server_url, env.LIVEKIT_URL);
+    assert.equal(calls.length, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Firebase ID tokens without verified email are rejected before D1 account linking", async () => {
+  const { env } = makeEnv();
+  env.FIREBASE_PROJECT_ID = "vibewave-test";
+  env.LIVEKIT_API_KEY = "firebase-test-key";
+  env.LIVEKIT_API_SECRET = "firebase-test-secret";
+  env.LIVEKIT_URL = "wss://livekit.example.test";
+  const keyPair = await crypto.subtle.generateKey(
+    { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+    true,
+    ["sign", "verify"],
+  );
+  const jwk = { ...(await crypto.subtle.exportKey("jwk", keyPair.publicKey)), kid: "firebase-unverified-kid", use: "sig", kty: "RSA" };
+  const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const header = encode({ alg: "RS256", typ: "JWT", kid: "firebase-unverified-kid" });
+  const now = Math.floor(Date.now() / 1000);
+  const claims = encode({
+    iss: "https://securetoken.google.com/vibewave-test",
+    aud: "vibewave-test",
+    sub: "firebase-unverified-uid",
+    email: "unverified@example.test",
+    email_verified: false,
+    exp: now + 300,
+    iat: now,
+    auth_time: now,
+  });
+  const unsigned = header + "." + claims;
+  const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", keyPair.privateKey, new TextEncoder().encode(unsigned));
+  const token = unsigned + "." + Buffer.from(signature).toString("base64url");
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ keys: [jwk] }), { status: 200 });
+  let databaseTouched = false;
+  env.DB.prepare = () => {
+    databaseTouched = true;
+    return { bind: () => ({ first: async () => null }) };
+  };
+  try {
+    const response = await worker.fetch(new Request("https://api.test/api/livekit/token", {
+      method: "POST",
+      headers: {
+        Origin: "https://cloudflare-migration.vibewave-staging.pages.dev",
+        Authorization: "Bearer " + token,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ room: "firebase-room" }),
+    }), env);
+    assert.equal(response.status, 401);
+    assert.equal(databaseTouched, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
