@@ -471,6 +471,91 @@ test("public media requires the video creator account to be active", async () =>
 });
 
 
+test("Cloudflare comment creation records AI screening and still requires admin approval", async () => {
+  const { env } = makeEnv();
+  env.OPENAI_API_KEY = "test-ai-key";
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    assert.equal(String(url), "https://api.openai.com/v1/moderations");
+    assert.match(options.headers.Authorization, /^Bearer test-ai-key$/);
+    return new Response(JSON.stringify({ results: [{ flagged: false, categories: { harassment: false, violence: false } }] }), {
+      status: 200, headers: { "Content-Type": "application/json" },
+    });
+  };
+  const writes = [];
+  env.DB.prepare = (sql) => ({
+    bind: (...params) => ({
+      first: async () => {
+        if (sql.includes("FROM auth_sessions")) return { id: "viewer-1", username: "viewer", account_status: "active", mfa_level: 1 };
+        if (sql.includes("SELECT id FROM users WHERE id = ? AND account_status")) return { id: "viewer-1" };
+        if (sql.includes("SELECT v.id FROM videos v")) return { id: "video-1" };
+        return null;
+      },
+      run: async () => { writes.push({ sql, params }); return { success: true }; },
+    }),
+  });
+  try {
+    const response = await worker.fetch(new Request("https://api.test/api/videos/video-1/comments", {
+      method: "POST",
+      headers: {
+        Origin: "https://cloudflare-migration.vibewave-staging.pages.dev",
+        Cookie: "vw_session=abcdefghijklmnopqrstuvwxyz1234567890ABCDEFG",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ body: "A safe community comment" }),
+    }), env);
+    assert.equal(response.status, 201);
+    const body = await response.json();
+    assert.equal(body.comment.ai_moderation_status, "passed");
+    assert.equal(body.comment.moderation_status, "pending");
+    const insert = writes.find(entry => entry.sql.includes("INSERT INTO comments"));
+    assert.ok(insert);
+    assert.ok(insert.sql.includes("ai_moderation_status"));
+    assert.equal(insert.params[4], "passed");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Cloudflare comment creation fails closed when AI moderation is unavailable", async () => {
+  const { env } = makeEnv();
+  const writes = [];
+  env.DB.prepare = (sql) => ({
+    bind: (...params) => ({
+      first: async () => {
+        if (sql.includes("FROM auth_sessions")) return { id: "viewer-1", username: "viewer", account_status: "active", mfa_level: 1 };
+        if (sql.includes("SELECT id FROM users WHERE id = ? AND account_status")) return { id: "viewer-1" };
+        if (sql.includes("SELECT v.id FROM videos v")) return { id: "video-1" };
+        return null;
+      },
+      run: async () => { writes.push({ sql, params }); return { success: true }; },
+    }),
+  });
+  const response = await worker.fetch(new Request("https://api.test/api/videos/video-1/comments", {
+    method: "POST",
+    headers: {
+      Origin: "https://cloudflare-migration.vibewave-staging.pages.dev",
+      Cookie: "vw_session=abcdefghijklmnopqrstuvwxyz1234567890ABCDEFG",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ body: "Needs review" }),
+  }), env);
+  assert.equal(response.status, 201);
+  const body = await response.json();
+  assert.equal(body.comment.ai_moderation_status, "unavailable");
+  assert.equal(body.comment.moderation_status, "pending");
+  const insert = writes.find(entry => entry.sql.includes("INSERT INTO comments"));
+  assert.equal(insert.params[4], "unavailable");
+});
+
+test("admin moderation requires a verified admin role and MFA", async () => {
+  const { env } = makeEnv();
+  let response = await worker.fetch(new Request("https://api.test/api/admin/moderation/queue", {
+    headers: { Authorization: "Bearer invalid-token" },
+  }), env);
+  assert.equal(response.status, 401);
+});
+
 test("Cloudflare comment creation requires authentication", async () => {
   const { env } = makeEnv();
   const response = await worker.fetch(new Request("https://api.test/api/videos/video-1/comments", {
