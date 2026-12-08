@@ -47,6 +47,9 @@ function safeSources(payload: any, parsed: any) {
 }
 
 Deno.serve(async (req: Request) => {
+  let authenticatedDb: any = null;
+  let ownerId: string | null = null;
+  let requestedVideoId: string | null = null;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return reply({ error: "Method not allowed" }, 405);
 
@@ -58,7 +61,7 @@ Deno.serve(async (req: Request) => {
     if (!publishableKey) {
       try {
         const keys = JSON.parse(Deno.env.get("SUPABASE_PUBLISHABLE_KEYS") || "{}");
-        publishableKey = keys.default || Object.values(keys)[0] || "";
+        publishableKey = String(keys.default || Object.values(keys)[0] || "");
       } catch {}
     }
     if (!projectUrl || !publishableKey) return reply({ error: "Supabase function configuration is incomplete" }, 503);
@@ -67,12 +70,15 @@ Deno.serve(async (req: Request) => {
       global: { headers: { Authorization: authHeader } },
       auth: { persistSession: false, autoRefreshToken: false },
     });
+    authenticatedDb = supabase;
     const token = authHeader.slice("Bearer ".length);
     const { data: authData, error: authError } = await supabase.auth.getUser(token);
     if (authError || !authData.user) return reply({ error: "A valid signed-in account is required" }, 401);
 
     const body = await req.json().catch(() => ({}));
     const videoId = typeof body.video_id === "string" ? body.video_id : "";
+    requestedVideoId = videoId;
+    ownerId = authData.user.id;
     const content = typeof body.content === "string" ? body.content.trim() : "";
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(videoId)) return reply({ error: "Invalid post ID" }, 400);
     if (!content || content.length > 8000) return reply({ error: "Post text must contain 1–8,000 characters" }, 400);
@@ -139,6 +145,13 @@ Deno.serve(async (req: Request) => {
 
     return reply({ status: "completed", published: true, ai_generated_status: aiStatus, fact_check_status: factStatus, fact_check_reason: reason, sources });
   } catch (error) {
-    return reply({ error: error instanceof Error ? error.message : "Content analysis failed" }, 503);
+    const fallbackMessage = "We could not complete the automatic AI and fact-check analysis for this post. Your post remains public. Please review factual claims before sharing.";
+    if (authenticatedDb && ownerId && requestedVideoId) {
+      try {
+        await authenticatedDb.from("videos").update({ ai_generated_status: "unavailable", fact_check_status: "unavailable", fact_check_reason: fallbackMessage, fact_check_sources: [], ai_content_checked_at: new Date().toISOString() }).eq("id", requestedVideoId).eq("user_id", ownerId);
+        return reply({ status: "unavailable", published: true, reason: fallbackMessage });
+      } catch {}
+    }
+    return reply({ error: error instanceof Error ? error.message : "Content analysis failed", published: true }, 503);
   }
 });
