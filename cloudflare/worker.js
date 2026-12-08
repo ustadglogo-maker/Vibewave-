@@ -759,6 +759,95 @@ async function publicProfileVideos(env, username, url) {
   };
 }
 
+
+const MULTIPART_MIN_PART_BYTES = 5 * 1024 * 1024;
+const MULTIPART_MAX_FILE_BYTES = 1024 * 1024 * 1024;
+
+function supportedMediaType(contentType) {
+  return /^(image\/(jpeg|png|webp|gif|avif)|video\/(mp4|webm|quicktime)|audio\/(mpeg|mp4|wav|ogg|webm|aac)|application\/(pdf|zip|vnd\.openxmlformats-officedocument\.[a-zA-Z0-9.-]+))$/.test(contentType);
+}
+
+async function startMultipartMediaUpload(env, user, input) {
+  if (!user || user.account_status !== "active") return { error: "An active account is required", status: 403 };
+  const contentType = String(input.content_type || "application/octet-stream").split(";")[0].trim().toLowerCase();
+  const sizeBytes = Number(input.size_bytes);
+  const expectedParts = Number(input.expected_parts);
+  if (!supportedMediaType(contentType)) return { error: "This file type is not supported.", status: 415 };
+  if (!Number.isSafeInteger(sizeBytes) || sizeBytes <= 8 * 1024 * 1024 || sizeBytes > MULTIPART_MAX_FILE_BYTES) {
+    return { error: "Multipart uploads must be larger than 8 MB and no larger than 1 GB.", status: 413 };
+  }
+  if (!Number.isInteger(expectedParts) || expectedParts < 2 || expectedParts > 10000) return { error: "Invalid multipart upload plan.", status: 400 };
+  const originalName = String(input.filename || "upload").replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120);
+  const id = crypto.randomUUID();
+  const key = "users/" + user.id + "/" + id + "/" + originalName;
+  const upload = await env.MEDIA.createMultipartUpload(key, {
+    httpMetadata: { contentType, contentDisposition: "inline; filename=\"" + originalName + "\"" },
+    customMetadata: { ownerId: user.id, assetId: id },
+  });
+  try {
+    await env.DB.prepare("INSERT INTO media_upload_sessions (id, user_id, object_key, upload_id, original_name, content_type, size_bytes, expected_parts, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now','+24 hours'))")
+      .bind(id, user.id, key, upload.uploadId, originalName, contentType, sizeBytes, expectedParts).run();
+  } catch (error) {
+    await upload.abort().catch(() => {});
+    throw error;
+  }
+  return { upload_session_id: id, chunk_size_bytes: 8 * 1024 * 1024, expected_parts: expectedParts };
+}
+
+async function uploadMultipartMediaPart(env, user, sessionId, partNumber, request) {
+  if (!user || user.account_status !== "active") return { error: "Authentication required", status: 401 };
+  const number = Number(partNumber);
+  if (!Number.isInteger(number) || number < 1 || number > 10000) return { error: "Invalid part number", status: 400 };
+  const session = await env.DB.prepare("SELECT id, object_key, upload_id, expected_parts, expires_at FROM media_upload_sessions WHERE id = ? AND user_id = ? LIMIT 1").bind(sessionId, user.id).first();
+  if (!session) return { error: "Upload session not found", status: 404 };
+  if (Date.parse(session.expires_at) <= Date.now()) return { error: "Upload session expired. Start the upload again.", status: 410 };
+  if (number > session.expected_parts) return { error: "Part number exceeds the upload plan", status: 400 };
+  const sizeBytes = Number(request.headers.get("Content-Length") || 0);
+  if (!Number.isSafeInteger(sizeBytes) || sizeBytes <= 0 || sizeBytes > 8 * 1024 * 1024) return { error: "Each upload part must be between 1 byte and 8 MB.", status: 413 };
+  if (number < session.expected_parts && sizeBytes < MULTIPART_MIN_PART_BYTES) return { error: "Upload parts before the final part must be at least 5 MB.", status: 400 };
+  const upload = env.MEDIA.resumeMultipartUpload(session.object_key, session.upload_id);
+  const result = await upload.uploadPart(number, request.body);
+  await env.DB.prepare("INSERT INTO media_upload_parts (session_id, part_number, etag, size_bytes) VALUES (?, ?, ?, ?) ON CONFLICT(session_id, part_number) DO UPDATE SET etag = excluded.etag, size_bytes = excluded.size_bytes")
+    .bind(session.id, number, result.etag, sizeBytes).run();
+  return { part_number: number, uploaded: true };
+}
+
+async function completeMultipartMediaUpload(env, user, sessionId) {
+  if (!user || user.account_status !== "active") return { error: "Authentication required", status: 401 };
+  const session = await env.DB.prepare("SELECT * FROM media_upload_sessions WHERE id = ? AND user_id = ? LIMIT 1").bind(sessionId, user.id).first();
+  if (!session) return { error: "Upload session not found", status: 404 };
+  if (Date.parse(session.expires_at) <= Date.now()) return { error: "Upload session expired. Start the upload again.", status: 410 };
+  const partsResult = await env.DB.prepare("SELECT part_number, etag, size_bytes FROM media_upload_parts WHERE session_id = ? ORDER BY part_number").bind(session.id).all();
+  const rows = partsResult.results || [];
+  if (rows.length !== session.expected_parts || rows.some((part, index) => Number(part.part_number) !== index + 1)) {
+    return { error: "Some upload parts are missing. Retry the missing parts before completing.", status: 409 };
+  }
+  if (rows.some((part, index) => index < rows.length - 1 && Number(part.size_bytes) < MULTIPART_MIN_PART_BYTES) ||
+      rows.reduce((sum, part) => sum + Number(part.size_bytes), 0) !== Number(session.size_bytes)) {
+    return { error: "The uploaded file size or part sizes do not match the upload plan.", status: 400 };
+  }
+  const upload = env.MEDIA.resumeMultipartUpload(session.object_key, session.upload_id);
+  await upload.complete(rows.map(part => ({ partNumber: Number(part.part_number), etag: part.etag })));
+  try {
+    await env.DB.prepare("INSERT INTO media_assets (id, user_id, object_key, original_name, content_type, size_bytes) VALUES (?, ?, ?, ?, ?, ?)")
+      .bind(session.id, user.id, session.object_key, session.original_name, session.content_type, session.size_bytes).run();
+    await env.DB.prepare("DELETE FROM media_upload_sessions WHERE id = ? AND user_id = ?").bind(session.id, user.id).run();
+  } catch (error) {
+    await env.MEDIA.delete(session.object_key).catch(() => {});
+    throw error;
+  }
+  return { asset: { id: session.id, filename: session.original_name, content_type: session.content_type, size_bytes: session.size_bytes }, status: 201 };
+}
+
+async function abortMultipartMediaUpload(env, user, sessionId) {
+  if (!user || user.account_status !== "active") return { error: "Authentication required", status: 401 };
+  const session = await env.DB.prepare("SELECT object_key, upload_id FROM media_upload_sessions WHERE id = ? AND user_id = ? LIMIT 1").bind(sessionId, user.id).first();
+  if (!session) return { error: "Upload session not found", status: 404 };
+  await env.MEDIA.resumeMultipartUpload(session.object_key, session.upload_id).abort();
+  await env.DB.prepare("DELETE FROM media_upload_sessions WHERE id = ? AND user_id = ?").bind(sessionId, user.id).run();
+  return { aborted: true };
+}
+
 async function uploadMediaAsset(env, user, request, url) {
   if (!user || user.account_status !== "active") return { error: "An active account is required", status: 403 };
   const contentType = (request.headers.get("Content-Type") || "application/octet-stream").split(";")[0].trim().toLowerCase();
@@ -1053,6 +1142,42 @@ export default {
         } catch { return json({ error: "Invalid JSON request." }, 400, origin); }
         const result = await publishMediaAssets(env, user, input);
         return json(result, result.status || 201, origin);
+      }
+      if (url.pathname === "/api/media/multipart/start" && request.method === "POST") {
+        if (!isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required." }, 403, origin);
+        const user = await authenticatedUser(request, env);
+        if (!user) return json({ error: "Sign in to upload files." }, 401, origin);
+        let input;
+        try {
+          const raw = await request.text();
+          if (raw.length > 4096) return json({ error: "Request is too large." }, 413, origin);
+          input = JSON.parse(raw || "{}");
+        } catch { return json({ error: "Invalid JSON request." }, 400, origin); }
+        const result = await startMultipartMediaUpload(env, user, input);
+        return json(result, result.status || 200, origin);
+      }
+      const multipartPartMatch = url.pathname.match(/^\/api\/media\/multipart\/([a-f0-9-]{36})\/parts\/(\d+)$/i);
+      if (multipartPartMatch && request.method === "PUT") {
+        const user = await authenticatedUser(request, env);
+        if (!user) return json({ error: "Sign in to upload file parts." }, 401, origin);
+        const result = await uploadMultipartMediaPart(env, user, multipartPartMatch[1], multipartPartMatch[2], request);
+        return json(result, result.status || 200, origin);
+      }
+      const multipartCompleteMatch = url.pathname.match(/^\/api\/media\/multipart\/([a-f0-9-]{36})\/complete$/i);
+      if (multipartCompleteMatch && request.method === "POST") {
+        if (!isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required." }, 403, origin);
+        const user = await authenticatedUser(request, env);
+        if (!user) return json({ error: "Sign in to complete this upload." }, 401, origin);
+        const result = await completeMultipartMediaUpload(env, user, multipartCompleteMatch[1]);
+        return json(result, result.status || 200, origin);
+      }
+      const multipartAbortMatch = url.pathname.match(/^\/api\/media\/multipart\/([a-f0-9-]{36})$/i);
+      if (multipartAbortMatch && request.method === "DELETE") {
+        if (!isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required." }, 403, origin);
+        const user = await authenticatedUser(request, env);
+        if (!user) return json({ error: "Sign in to abort this upload." }, 401, origin);
+        const result = await abortMultipartMediaUpload(env, user, multipartAbortMatch[1]);
+        return json(result, result.status || 200, origin);
       }
       if (url.pathname === "/api/media/upload" && request.method === "POST") {
         if (!isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required." }, 403, origin);
