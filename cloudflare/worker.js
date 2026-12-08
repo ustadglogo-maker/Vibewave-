@@ -1038,6 +1038,23 @@ export default {
         const city = String(legacyProfile?.city || suppliedProfile.city || "").trim();
         const dateOfBirth = String(legacyProfile?.date_of_birth || suppliedProfile.dateOfBirth || "").trim();
         const gender = String(legacyProfile?.gender || suppliedProfile.gender || "").trim();
+        if (username) {
+          try {
+            const usernameResponse = await fetch(new URL("/rest/v1/rpc/vw_check_firebase_username", env.SUPABASE_URL), {
+              method: "POST",
+              headers: {
+                apikey: env.SUPABASE_ANON_KEY,
+                Authorization: "Bearer " + bearer,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({ p_username: username }),
+            });
+            if (!usernameResponse.ok) return json({ error: "Username availability could not be verified. Please try again." }, 503, origin);
+            if (await usernameResponse.json() !== true) return json({ error: "That username is already in use. Please choose another one." }, 409, origin);
+          } catch {
+            return json({ error: "Username availability could not be verified. Please try again." }, 503, origin);
+          }
+        }
         try {
           let user = await env.DB.prepare("SELECT id, email, username, full_name, phone, country, city, date_of_birth, gender, account_status, firebase_uid, role FROM users WHERE email = ? COLLATE NOCASE LIMIT 1").bind(claims.email).first();
           if (legacyProfile?.id && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(legacyProfile.id))) {
