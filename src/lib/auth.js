@@ -17,8 +17,10 @@ import {
 import { firebaseAuth, firebaseApp, isFirebaseConfigured } from './firebase'
 import { getFunctions, httpsCallable } from 'firebase/functions'
 import { cloudflareApi } from './cloudflare'
+import { supabase } from './supabase'
 
 const PENDING_PROFILE_KEY = 'vibewave.firebase.pending-profile.v1'
+const PROFILE_ID_KEY = 'vibewave.firebase.profile-id.v1'
 let pendingTotpSecret = null
 let pendingMfaResolver = null
 
@@ -83,12 +85,37 @@ async function provisionVerifiedUser(user) {
   const pending = readPendingProfile()
   const profile = pending.email === normalizedEmail(user.email) ? pending.profile : {}
   const result = await cloudflareApi.provisionAuth({ profile, accessToken: token })
+  const linked = result?.user
+  if (!linked?.id) throw new Error('VibeWave could not confirm your profile ID. Please try again.')
+  if (!supabase) throw new Error('VibeWave profile storage is not configured.')
+  const { data: linkedId, error } = await supabase.rpc('vw_link_firebase_profile', {
+    p_profile_id: linked.id,
+    p_username: linked.username || profile.username || '',
+    p_full_name: linked.full_name || profile.fullName || '',
+    p_phone: linked.phone || profile.phone || null,
+    p_country: linked.country || profile.country || null,
+    p_city: linked.city || profile.city || null,
+    p_date_of_birth: linked.date_of_birth || profile.dateOfBirth || null,
+    p_gender: linked.gender || profile.gender || null,
+  })
+  if (error) throw new Error('Your Firebase account is verified, but the existing VibeWave data profile could not be linked. ' + error.message)
+  if (linkedId && linkedId !== linked.id) throw new Error('The Firebase account linked to a different VibeWave profile ID. Contact support before continuing.')
+  try { window.localStorage.setItem(PROFILE_ID_KEY, linked.id) } catch {}
   clearPendingProfile()
   return result
 }
 
+function wrapUser(user) {
+  if (!user) return null
+  let profileId = user.uid
+  try { profileId = window.localStorage.getItem(PROFILE_ID_KEY) || profileId } catch {}
+  const wrapped = Object.create(user)
+  Object.defineProperty(wrapped, 'id', { value: profileId, enumerable: true })
+  return wrapped
+}
+
 function makeSession(user) {
-  return user ? user.getIdToken().then(access_token => ({ user, access_token })) : Promise.resolve(null)
+  return user ? user.getIdToken().then(access_token => ({ user: wrapUser(user), access_token })) : Promise.resolve(null)
 }
 
 export async function signUpWithEmail({ email, password, profile, emailRedirectTo }) {
@@ -139,7 +166,7 @@ export function onAuthStateChange(callback) {
 }
 
 export async function getUser() {
-  return { data: { user: auth().currentUser }, error: null }
+  return { data: { user: wrapUser(auth().currentUser) }, error: null }
 }
 
 export async function signOut() {
