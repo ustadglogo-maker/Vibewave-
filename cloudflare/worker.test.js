@@ -118,7 +118,7 @@ test("LiveKit token is signed for the authenticated user and requested room", as
   assert.equal(body.token.includes("test-secret-value"), false);
 });
 
-test("LiveKit rejects legacy Supabase JWTs after the Firebase-only auth cutover", async () => {
+test("LiveKit rejects legacy non-Firebase JWTs after the Firebase-only auth cutover", async () => {
   const { env } = makeEnv();
   env.LIVEKIT_API_KEY = "test-key";
   env.LIVEKIT_API_SECRET = "test-secret-value";
@@ -959,7 +959,6 @@ test("Firebase auth status derives administrator MFA from the verified ID token 
 test("verified Firebase account can create a least-privilege D1 profile", async () => {
   const { env } = makeEnv();
   env.FIREBASE_PROJECT_ID = "vibewave-test";
-  env.SUPABASE_URL = "https://project.example.test";
   const { token, jwk } = await makeVerifiedFirebaseTestToken();
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async input => {
@@ -1112,15 +1111,11 @@ test("Firebase profile provisioning rejects unverified email before any D1 write
 test("Firebase profile provisioning links a verified legacy D1 email without duplicate profile details", async () => {
   const { env } = makeEnv();
   env.FIREBASE_PROJECT_ID = "vibewave-test";
-  env.SUPABASE_URL = "https://project.example.test";
-  env.SUPABASE_ANON_KEY = "test-anon-key";
   const { token, jwk } = await makeVerifiedFirebaseTestToken({ uid: "firebase-legacy-user", email: "legacy@example.test", kid: "firebase-provision-legacy" });
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async input => {
     const url = String(input);
     if (url.includes("securetoken@system.gserviceaccount.com")) return new Response(JSON.stringify({ keys: [jwk] }), { status: 200 });
-    if (url.includes("/rest/v1/rpc/vw_lookup_firebase_profile")) return new Response("null", { status: 200 });
-    if (url.includes("/rest/v1/rpc/vw_check_firebase_username")) return new Response("true", { status: 200 });
     return new Response("unexpected URL", { status: 404 });
   };
   const existing = { id: "existing-d1-user", email: "legacy@example.test", username: "legacy_user", full_name: "Legacy User", account_status: "active", firebase_uid: null };
