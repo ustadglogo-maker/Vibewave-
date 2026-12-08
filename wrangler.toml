@@ -22,7 +22,6 @@ workers_dev = true
 [env.staging.vars]
 APP_ENV = "staging"
 FIREBASE_PROJECT_ID = "vibewave-b97c1"
-SUPABASE_ANON_KEY = "sb_publishable_vj1KUmM6fmSNNtDkS_5rqg_FHlgIMWS"
 
 [[env.staging.d1_databases]]
 binding = "DB"
