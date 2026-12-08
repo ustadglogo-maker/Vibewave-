@@ -304,12 +304,27 @@ function ProfilePage(){
     const load=async sessionUser=>{
       if(!sessionUser){if(active){setUser(null);setProfile(null);setLoading(false)}return}
       setUser(sessionUser)
-      let {data,error}=await supabase.from('users')
-        .select('username,full_name,city,bio,avatar_url,cover_url,website_url,app_url,presence_visibility,is_verified,phone_verified,created_at')
-        .eq('id',sessionUser.id).maybeSingle()
-      if(error&&/website_url|app_url|column/i.test(error.message||'')){
-        const legacy=await supabase.from('users').select('username,full_name,city,bio,avatar_url,cover_url,presence_visibility,is_verified,phone_verified,created_at').eq('id',sessionUser.id).maybeSingle()
-        data=legacy.data;error=legacy.error
+      let data=null,error=null,cloudflareProfile=false
+      if(cloudflarePublicReadsEnabled){
+        try{
+          const {data:{session}}=await supabase.auth.getSession()
+          if(session?.access_token){
+            const result=await cloudflareApi.getMyProfile({accessToken:session.access_token})
+            data={...result.profile,presence_visibility:result.profile.presence_visibility||'everyone'}
+            cloudflareProfile=true
+            if(active)setProfileStats({followers:result.profile.followers||0,following:result.profile.following||0,likes:result.profile.likes||0})
+          }
+        }catch{}
+      }
+      if(!cloudflareProfile){
+        const result=await supabase.from('users')
+          .select('username,full_name,city,bio,avatar_url,cover_url,website_url,app_url,presence_visibility,is_verified,phone_verified,created_at')
+          .eq('id',sessionUser.id).maybeSingle()
+        data=result.data;error=result.error
+        if(error&&/website_url|app_url|column/i.test(error.message||'')){
+          const legacy=await supabase.from('users').select('username,full_name,city,bio,avatar_url,cover_url,presence_visibility,is_verified,phone_verified,created_at').eq('id',sessionUser.id).maybeSingle()
+          data=legacy.data;error=legacy.error
+        }
       }
       if(!active)return
       if(error){setNotice(error.message);setLoading(false);return}
@@ -371,14 +386,32 @@ function ProfilePage(){
         app_url:draft.app_url.trim()||null,
         presence_visibility:draft.presence_visibility,
       }
-      let {data,error}=await supabase.from('users').update(payload).eq('id',user.id)
-        .select('username,full_name,city,bio,avatar_url,cover_url,website_url,app_url,presence_visibility,is_verified,phone_verified,created_at').single()
-      let linksNeedMigration=false
-      if(error&&/website_url|app_url|column/i.test(error.message||'')){
-        const legacyPayload={...payload};delete legacyPayload.website_url;delete legacyPayload.app_url
-        const legacy=await supabase.from('users').update(legacyPayload).eq('id',user.id)
-          .select('username,full_name,city,bio,avatar_url,cover_url,presence_visibility,is_verified,phone_verified,created_at').single()
-        data=legacy.data;error=legacy.error;linksNeedMigration=Boolean(draft.website_url.trim()||draft.app_url.trim())
+      let data=null,error=null,linksNeedMigration=false,cloudflareSaved=false
+      if(cloudflarePublicReadsEnabled){
+        try{
+          const {data:{session}}=await supabase.auth.getSession()
+          if(session?.access_token){
+            const result=await cloudflareApi.updateMyProfile({profile:{
+              username:payload.username,full_name:payload.full_name,city:payload.city,bio:payload.bio,
+              avatar_url:payload.avatar_url,cover_url:payload.cover_url,website_url:payload.website_url,app_url:payload.app_url
+            },accessToken:session.access_token})
+            data={...result.profile,presence_visibility:draft.presence_visibility||'everyone'}
+            cloudflareSaved=true
+          }
+        }catch(cloudflareError){
+          if(cloudflareError.status!==401&&cloudflareError.status!==403)throw cloudflareError
+        }
+      }
+      if(!cloudflareSaved){
+        const result=await supabase.from('users').update(payload).eq('id',user.id)
+          .select('username,full_name,city,bio,avatar_url,cover_url,website_url,app_url,presence_visibility,is_verified,phone_verified,created_at').single()
+        data=result.data;error=result.error
+        if(error&&/website_url|app_url|column/i.test(error.message||'')){
+          const legacyPayload={...payload};delete legacyPayload.website_url;delete legacyPayload.app_url
+          const legacy=await supabase.from('users').update(legacyPayload).eq('id',user.id)
+            .select('username,full_name,city,bio,avatar_url,cover_url,presence_visibility,is_verified,phone_verified,created_at').single()
+          data=legacy.data;error=legacy.error;linksNeedMigration=Boolean(draft.website_url.trim()||draft.app_url.trim())
+        }
       }
       if(error)throw error
       setProfile({...data,website_url:data.website_url||'',app_url:data.app_url||''});setEditing(false);setNotice(linksNeedMigration?'Your profile details were saved. Website and app links will save after the profile-links database update is applied.':'Your profile has been saved.')
