@@ -304,7 +304,7 @@ function ProfilePage(){
         presence_visibility:draft.presence_visibility,
       }
       const {data,error}=await supabase.from('users').update(payload).eq('id',user.id)
-        .select('username,full_name,city,bio,avatar_url,cover_url,presence_visibility,is_verified,phone_verified,created_at').single()
+        .select('username,full_name,city,bio,avatar_url,cover_url,website_url,app_url,presence_visibility,is_verified,phone_verified,created_at').single()
       if(error)throw error
       setProfile(data);setEditing(false);setNotice('Your profile has been saved.')
     }catch(error){setNotice(error.message||'Could not save your profile.')}
