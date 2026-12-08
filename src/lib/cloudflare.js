@@ -192,6 +192,14 @@ export const cloudflareApi = {
       body: JSON.stringify({ body: body.trim() }),
     });
   },
+  getMyCreatorDashboard: ({ accessToken }) => request("/api/me/creator-dashboard", {
+    headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
+  }),
+  submitReport: ({ targetType, targetId, reason, accessToken }) => request("/api/reports", {
+    method: "POST",
+    headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
+    body: JSON.stringify({ target_type: targetType, target_id: targetId, reason }),
+  }),
   getMyProfile: ({ accessToken }) => request("/api/me/profile", {
     headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
   }),
