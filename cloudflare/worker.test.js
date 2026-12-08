@@ -585,6 +585,10 @@ test("R2 multipart upload lifecycle routes require an authenticated session", as
     method: "DELETE", headers: { Origin: origin },
   }), env);
   assert.equal(abort.status, 401);
+  const library = await worker.fetch(new Request("https://api.test/api/me/media", {
+    headers: { Authorization: "" },
+  }), env);
+  assert.equal(library.status, 401);
 });
 
 test("public settings expose only the documented public allowlist", async () => {
