@@ -1036,7 +1036,7 @@ export default {
         const dateOfBirth = String(legacyProfile?.date_of_birth || suppliedProfile.dateOfBirth || "").trim();
         const gender = String(legacyProfile?.gender || suppliedProfile.gender || "").trim();
         try {
-          let user = await env.DB.prepare("SELECT id, email, username, full_name, account_status, firebase_uid FROM users WHERE email = ? COLLATE NOCASE LIMIT 1").bind(claims.email).first();
+          let user = await env.DB.prepare("SELECT id, email, username, full_name, phone, country, city, date_of_birth, gender, account_status, firebase_uid FROM users WHERE email = ? COLLATE NOCASE LIMIT 1").bind(claims.email).first();
           if (legacyProfile?.id && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(legacyProfile.id))) {
             return json({ error: "The existing profile ID is invalid. Contact VibeWave support." }, 409, origin);
           }
@@ -1049,7 +1049,7 @@ export default {
             if (!user.firebase_uid) {
               await env.DB.prepare("UPDATE users SET firebase_uid = ?, is_verified = 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ? AND firebase_uid IS NULL").bind(claims.uid, user.id).run();
             }
-            user = await env.DB.prepare("SELECT id, email, username, full_name, account_status, firebase_uid FROM users WHERE id = ? AND firebase_uid = ? LIMIT 1").bind(user.id, claims.uid).first();
+            user = await env.DB.prepare("SELECT id, email, username, full_name, phone, country, city, date_of_birth, gender, account_status, firebase_uid FROM users WHERE id = ? AND firebase_uid = ? LIMIT 1").bind(user.id, claims.uid).first();
             if (!user) return json({ error: "This account could not be securely linked. Contact support." }, 409, origin);
           } else {
             if (!/^[a-z0-9_]{3,24}$/.test(username)) return json({ error: "Choose a username using 3–24 letters, numbers or underscores." }, 400, origin);
@@ -1059,10 +1059,10 @@ export default {
             const id = legacyProfile?.id || crypto.randomUUID();
             await env.DB.prepare("INSERT INTO users (id, email, username, full_name, phone, country, city, date_of_birth, gender, firebase_uid, is_verified) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)")
               .bind(id, claims.email, username, fullName, phone || null, country || null, city || null, dateOfBirth || null, gender || null, claims.uid).run();
-            user = await env.DB.prepare("SELECT id, email, username, full_name, account_status, firebase_uid FROM users WHERE id = ? LIMIT 1").bind(id).first();
+            user = await env.DB.prepare("SELECT id, email, username, full_name, phone, country, city, date_of_birth, gender, account_status, firebase_uid FROM users WHERE id = ? LIMIT 1").bind(id).first();
           }
           if (!user || user.account_status !== "active") return json({ error: "Your VibeWave profile could not be activated." }, 409, origin);
-          return json({ user: { id: user.id, email: user.email, username: user.username, full_name: user.full_name, account_status: user.account_status, is_verified: true } }, 200, origin);
+          return json({ user: { id: user.id, email: user.email, username: user.username, full_name: user.full_name, phone: user.phone, country: user.country, city: user.city, date_of_birth: user.date_of_birth, gender: user.gender, account_status: user.account_status, is_verified: true } }, 200, origin);
         } catch (error) {
           const message = String(error?.message || "");
           if (/UNIQUE constraint failed: users\\.(username|email)/i.test(message)) return json({ error: "That username or email is already in use. Sign in or choose another username." }, 409, origin);
