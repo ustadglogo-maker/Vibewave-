@@ -324,7 +324,7 @@ test("AI media analysis only accepts the signed-in creator's Supabase upload", a
     assert.equal(String(url), "https://api.openai.com/v1/moderations");
     const body = JSON.parse(options.body);
     assert.equal(body.model, "omni-moderation-latest");
-    assert.match(body.input[0].image_url.url, /storage\\/v1\\/object\\/sign/);
+    assert.ok(body.input[0].image_url.url.includes("/storage/v1/object/sign/"));
     return new Response(JSON.stringify({ results: [{ flagged: true, categories: { "violence/graphic": true }, category_scores: { "violence/graphic": 0.98 } }] }), {
       status: 200, headers: { "Content-Type": "application/json" },
     });
