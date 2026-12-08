@@ -1084,15 +1084,37 @@ export default {
             AND u.account_status = 'active'
             AND (v.media_key = ? OR v.thumbnail_key = ?) LIMIT 1`).bind(key, key).first();
         if (!allowed) return json({ error: "Media not found" }, 404, origin);
-        const object = await env.MEDIA.get(key);
-        if (!object) return json({ error: "Media not found" }, 404, origin);
+        const head = await env.MEDIA.head(key);
+        if (!head) return json({ error: "Media not found" }, 404, origin);
+        const rangeHeader = request.headers.get("Range");
+        let object, status = 200;
         const headers = new Headers({
-          "content-type": object.httpMetadata?.contentType || "application/octet-stream",
+          "content-type": head.httpMetadata?.contentType || "application/octet-stream",
           "cache-control": "public, max-age=300", "x-content-type-options": "nosniff",
+          "accept-ranges": "bytes",
         });
-        if (object.httpMetadata?.contentDisposition) headers.set("content-disposition", object.httpMetadata.contentDisposition);
+        if (head.httpMetadata?.contentDisposition) headers.set("content-disposition", head.httpMetadata.contentDisposition);
         if (isAllowedOrigin(origin)) { headers.set("access-control-allow-origin", origin); headers.set("access-control-allow-credentials", "true"); headers.set("vary", "Origin"); }
-        return new Response(object.body, { headers });
+        if (rangeHeader) {
+          const match = rangeHeader.match(/^bytes=(\d*)-(\d*)$/);
+          if (!match) return new Response(null, { status: 416, headers });
+          const start = match[1] ? Number(match[1]) : Math.max(0, head.size - Number(match[2] || 0));
+          const end = match[1] ? Math.min(head.size - 1, Number(match[2] || head.size - 1)) : head.size - 1;
+          if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start || start >= head.size) {
+            headers.set("content-range", "bytes */" + head.size);
+            return new Response(null, { status: 416, headers });
+          }
+          object = await env.MEDIA.get(key, { range: { offset: start, length: end - start + 1 } });
+          if (!object) return json({ error: "Media not found" }, 404, origin);
+          headers.set("content-range", "bytes " + start + "-" + end + "/" + head.size);
+          headers.set("content-length", String(end - start + 1));
+          status = 206;
+        } else {
+          object = await env.MEDIA.get(key);
+          if (!object) return json({ error: "Media not found" }, 404, origin);
+          headers.set("content-length", String(head.size));
+        }
+        return new Response(object.body, { status, headers });
       }
       if (url.pathname.startsWith("/api/")) return json({ error: "API route is not available yet." }, 501, origin);
       return json({ error: "Not found" }, 404, origin);
