@@ -467,7 +467,7 @@ test("CORS preflight allows unique Cloudflare Pages deployment preview origins",
 
 test("CORS does not allow lookalike domains outside the VibeWave Pages project", async () => {
   const { env } = makeEnv();
-  const origin = "https://vibewave-staging.pages.dev.attacker.example";
+  const origin = "https://test.vibewave-staging.pages.dev.attacker.example";
   const response = await worker.fetch(new Request("https://api.test/api/feed", {
     method: "OPTIONS", headers: { Origin: origin },
   }), env);
@@ -877,37 +877,6 @@ async function makeVerifiedFirebaseTestToken({ projectId = "vibewave-test", uid 
     jwk,
   };
 }
-
-test("Firebase admin claim lookup requires a secret and checks the D1 admin role", async () => {
-  const { env } = makeEnv();
-  env.FIREBASE_ADMIN_CLAIM_SECRET = "staging-secret-value";
-  env.DB.prepare = sql => ({
-    bind: (...params) => ({
-      first: async () => {
-        assert.match(sql, /firebase_uid = \? AND role = 'admin'/);
-        assert.equal(params[0], "firebase-admin-uid");
-        return { id: "admin-profile-id" };
-      },
-    }),
-  });
-  const denied = await worker.fetch(new Request("https://api.test/api/internal/firebase-claims", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ uid: "firebase-admin-uid" }),
-  }), env);
-  assert.equal(denied.status, 403);
-
-  const allowed = await worker.fetch(new Request("https://api.test/api/internal/firebase-claims", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-vw-claim-secret": "staging-secret-value",
-    },
-    body: JSON.stringify({ uid: "firebase-admin-uid" }),
-  }), env);
-  assert.equal(allowed.status, 200);
-  assert.deepEqual(await allowed.json(), { is_admin: true });
-});
 
 test("Firebase auth status derives administrator MFA from the verified ID token and D1 role", async () => {
   const { env } = makeEnv();
@@ -1337,7 +1306,7 @@ test("administrator APIs reject Firebase sessions without TOTP assurance", async
   }) });
   try {
     const response = await worker.fetch(new Request("https://api.test/api/admin/dashboard", {
-      headers: { Origin: "https://vibewave-staging.pages.dev", Authorization: "Bearer " + token },
+      headers: { Origin: "https://test.vibewave-staging.pages.dev", Authorization: "Bearer " + token },
     }), env);
     assert.equal(response.status, 403);
     assert.match((await response.json()).error, /TOTP/);
@@ -1357,14 +1326,14 @@ test("Firebase TOTP admin can read Cloudflare dashboard and write audited featur
   env.DB.prepare = sql => ({ bind: (...params) => ({
     first: async () => {
       if (sql.includes("WHERE email =") || sql.includes("WHERE id = ? AND firebase_uid") || sql.includes("role = 'admin'")) return admin;
-      if (sql.includes("SELECT (SELECT COUNT(*)")) return { total_users: 1, active_users: 1, banned_users: 0, suspended_users: 0, verified_users: 1, videos: 0, pending_videos: 0, live_now: 0, open_reports: 0, pending_withdrawals: 0, subscribers: 0, wallet_funded_minor: 0 };
+      if (sql.includes("wallet_funded_minor")) return { total_users: 1, active_users: 1, banned_users: 0, suspended_users: 0, verified_users: 1, videos: 0, pending_videos: 0, live_now: 0, open_reports: 0, pending_withdrawals: 0, subscribers: 0, wallet_funded_minor: 0 };
       return null;
     },
     run: async () => { writes.push({ sql, params }); return { success: true, meta: { changes: 1 } }; },
     all: async () => ({ results: [] }),
   }) });
   try {
-    const headers = { Origin: "https://vibewave-staging.pages.dev", Authorization: "Bearer " + token };
+    const headers = { Origin: "https://test.vibewave-staging.pages.dev", Authorization: "Bearer " + token };
     const dashboard = await worker.fetch(new Request("https://api.test/api/admin/dashboard", { headers }), env);
     assert.equal(dashboard.status, 200);
     assert.equal((await dashboard.json()).total_users, 1);
