@@ -888,7 +888,7 @@ test("Firebase ID tokens without verified email are rejected before D1 account l
 });
 
 
-async function makeVerifiedFirebaseTestToken({ projectId = "vibewave-test", uid = "firebase-new-user", email = "new@example.test", emailVerified = true, kid = "firebase-provision-kid" } = {}) {
+async function makeVerifiedFirebaseTestToken({ projectId = "vibewave-test", uid = "firebase-new-user", email = "new@example.test", emailVerified = true, secondFactor = null, kid = "firebase-provision-kid" } = {}) {
   const keyPair = await crypto.subtle.generateKey(
     { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
     true,
@@ -904,6 +904,7 @@ async function makeVerifiedFirebaseTestToken({ projectId = "vibewave-test", uid 
     sub: uid,
     email,
     email_verified: emailVerified,
+    ...(secondFactor ? { firebase: { sign_in_second_factor: secondFactor } } : {}),
     exp: now + 300,
     iat: now,
     auth_time: now,
@@ -915,6 +916,53 @@ async function makeVerifiedFirebaseTestToken({ projectId = "vibewave-test", uid 
     jwk,
   };
 }
+
+test("Firebase auth status derives administrator MFA from the verified ID token and D1 role", async () => {
+  const { env } = makeEnv();
+  env.FIREBASE_PROJECT_ID = "vibewave-test";
+  const { token, jwk } = await makeVerifiedFirebaseTestToken({
+    uid: "firebase-admin-uid",
+    email: "admin@example.test",
+    secondFactor: "totp",
+  });
+  const profile = {
+    id: "d1-admin-123",
+    username: "admin",
+    full_name: "Admin",
+    account_status: "active",
+  };
+  env.DB.prepare = sql => ({
+    bind: () => ({
+      first: async () => {
+        if (sql.includes("WHERE email = ?")) return profile;
+        if (sql.includes("firebase_uid = ?")) return profile;
+        if (sql.includes("SELECT role, account_status FROM users")) return { role: "admin", account_status: "active" };
+        return null;
+      },
+      run: async () => ({ success: true }),
+    }),
+  });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => String(input).includes("securetoken@system.gserviceaccount.com")
+    ? new Response(JSON.stringify({ keys: [jwk] }), { status: 200 })
+    : new Response("unexpected URL", { status: 404 });
+  try {
+    const response = await worker.fetch(new Request("https://api.test/api/me/auth-status", {
+      headers: {
+        Origin: "https://cloudflare-migration.vibewave-staging.pages.dev",
+        Authorization: "Bearer " + token,
+      },
+    }), env);
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.user_id, "d1-admin-123");
+    assert.equal(body.is_admin, true);
+    assert.equal(body.mfa_level, 2);
+    assert.equal(body.auth_provider, "firebase");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
 
 test("verified Firebase account can create a least-privilege D1 profile", async () => {
   const { env } = makeEnv();
