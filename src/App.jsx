@@ -551,15 +551,15 @@ function AIControlPanel(){
    .catch(()=>{if(active)setAiStatus('unknown')});
   return ()=>{active=false};
  },[]);
- return <div className="space-y-4"><Card title="AI content analysis">
-  <p className="muted text-sm">AI content analysis checks text only. It does not delay publication. If the service is unavailable, no AI result is claimed and the creator is notified.</p>
+ return <div className="space-y-4"><Card title="Cloudflare AI safety moderation">
+  <p className="muted text-sm">VibeWave uses Cloudflare Workers AI with Llama Guard 3 to screen submitted text for safety. The check runs in the background and does not delay publication.</p>
   <div className="mt-3 rounded-xl border border-white/10 bg-white/[.03] p-3 text-sm" role="status" aria-live="polite">
-   {aiStatus==='checking'&&<span className="muted">Checking the connected AI service…</span>}
-   {aiStatus==='configured'&&<span className="text-emerald-300">AI service secret detected. This confirms configuration only, not that every analysis request succeeds.</span>}
-   {aiStatus==='unavailable'&&<span className="text-amber-200">AI analysis is not configured. No AI moderation or text analysis is currently being performed. Add the OPENAI_API_KEY as a secret on the Cloudflare Worker, then verify the connection.</span>}
-   {aiStatus==='unknown'&&<span className="text-amber-200">AI service status could not be checked. Do not assume that posts are being scanned.</span>}
+   {aiStatus==='checking'&&<span className="muted">Checking the Cloudflare AI binding…</span>}
+   {aiStatus==='configured'&&<span className="text-emerald-300">Cloudflare Workers AI binding is available. This confirms configuration; live moderation requests can still fail and are recorded as unavailable.</span>}
+   {aiStatus==='unavailable'&&<span className="text-amber-200">Cloudflare Workers AI is not connected to this Worker. Text safety screening is currently unavailable.</span>}
+   {aiStatus==='unknown'&&<span className="text-amber-200">Cloudflare AI status could not be checked. Do not assume content is being screened.</span>}
   </div>
-  <p className="mt-3 text-xs text-yellow-200">Current limitation: analysis checks title and caption text only. It does not inspect image pixels or video frames. AI-writing detection is an estimate, not proof; fact-check labels require web evidence and can still be wrong. Keep human reporting, appeals and administrator takedown available.</p>
+  <p className="mt-3 text-xs text-yellow-200">This integration screens text only. It does not inspect image pixels or video frames, verify claims against live web sources, or reliably determine whether writing was AI-generated. Keep human reporting, appeals and administrator review available.</p>
  </Card></div>
 }
 function SimplePage({path}){const title=titles[path]||path.split('/').pop();return <><PageHeading title={title} sub="This VibeWave feature is not enabled yet."/><Card title="Feature unavailable"><p className="muted text-sm">This section will become active when its real database workflow, permissions, moderation and service integrations have been completed. No sample records, fake controls or pretend transactions are shown.</p></Card></>}
