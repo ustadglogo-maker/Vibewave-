@@ -34,3 +34,9 @@ migrations_dir = "cloudflare/migrations"
 [[env.staging.r2_buckets]]
 binding = "MEDIA"
 bucket_name = "vibewave-staging-media"
+
+[ai]
+binding = "AI"
+
+[env.staging.ai]
+binding = "AI"
