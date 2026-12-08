@@ -1,185 +1,238 @@
-import { supabase, isSupabaseConfigured } from './supabase'
+import {
+  EmailAuthProvider,
+  TotpMultiFactorGenerator,
+  createUserWithEmailAndPassword,
+  getMultiFactorResolver,
+  multiFactor,
+  onAuthStateChanged as firebaseOnAuthStateChanged,
+  reauthenticateWithCredential,
+  reload,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signOut as firebaseSignOut,
+  updatePassword,
+  updateProfile,
+} from 'firebase/auth'
+import { firebaseAuth, isFirebaseConfigured } from './firebase'
+import { cloudflareApi } from './cloudflare'
 
-function client() {
-  if (!isSupabaseConfigured || !supabase) {
-    throw new Error('VibeWave authentication is not configured yet. Add the Supabase project URL and publishable key.')
+const PENDING_PROFILE_KEY = 'vibewave.firebase.pending-profile.v1'
+let pendingTotpSecret = null
+let pendingMfaResolver = null
+
+function auth() {
+  if (!isFirebaseConfigured || !firebaseAuth) {
+    throw new Error('Firebase Authentication is not configured. Check the VITE_FIREBASE_* settings.')
   }
-  return supabase
+  return firebaseAuth
+}
+
+function normalizedEmail(value) {
+  return String(value || '').trim().toLowerCase()
+}
+
+function readPendingProfile() {
+  try {
+    const value = JSON.parse(window.localStorage.getItem(PENDING_PROFILE_KEY) || 'null')
+    return value && typeof value === 'object' ? value : {}
+  } catch {
+    return {}
+  }
+}
+
+function savePendingProfile(email, profile) {
+  try {
+    window.localStorage.setItem(PENDING_PROFILE_KEY, JSON.stringify({
+      email: normalizedEmail(email),
+      profile: {
+        username: String(profile?.username || '').trim().toLowerCase(),
+        fullName: String(profile?.fullName || '').trim(),
+        phone: String(profile?.phone || '').trim(),
+        country: String(profile?.country || '').trim(),
+        city: String(profile?.city || '').trim(),
+        dateOfBirth: String(profile?.dateOfBirth || '').trim(),
+        gender: String(profile?.gender || '').trim(),
+      },
+      savedAt: new Date().toISOString(),
+    }))
+  } catch {
+    throw new Error('This browser could not save your registration details. Enable site storage and try again.')
+  }
+}
+
+function clearPendingProfile() {
+  try { window.localStorage.removeItem(PENDING_PROFILE_KEY) } catch {}
+}
+
+async function provisionVerifiedUser(user) {
+  await reload(user)
+  if (!user.emailVerified) {
+    throw new Error('Verify your email using the link we sent before continuing.')
+  }
+  const token = await user.getIdToken(true)
+  const pending = readPendingProfile()
+  const profile = pending.email === normalizedEmail(user.email) ? pending.profile : {}
+  const result = await cloudflareApi.provisionAuth({ profile, accessToken: token })
+  clearPendingProfile()
+  return result
+}
+
+function makeSession(user) {
+  return user ? user.getIdToken().then(access_token => ({ user, access_token })) : Promise.resolve(null)
 }
 
 export async function signUpWithEmail({ email, password, profile, emailRedirectTo }) {
-  const db = client()
-  const normalizedEmail = email.trim().toLowerCase()
-  const { data, error } = await db.auth.signUp({
-    email: normalizedEmail,
-    password,
-    options: {
-      emailRedirectTo,
-      data: {
-        username: profile.username?.trim().toLowerCase(),
-        full_name: profile.fullName?.trim(),
-        phone: profile.phone?.trim() || null,
-        country: profile.country,
-        city: profile.city,
-        date_of_birth: profile.dateOfBirth,
-        gender: profile.gender,
-      },
-    },
-  })
-  if (error) throw error
-
-  // Supabase returns an empty identities array when this email already has
-  // an account. Do not claim a confirmation email was sent: confirmed users
-  // can receive a successful /resend response without needing another email.
-  // Send them to sign-in instead of trapping them on the verification screen.
-  if (Array.isArray(data.user?.identities) && data.user.identities.length === 0) {
-    return { ...data, existingAccount: true, alreadyConfirmed: Boolean(data.user?.email_confirmed_at || data.user?.confirmed_at), confirmationResent: false }
-  }
-  if (data.session || data.user?.email_confirmed_at || data.user?.confirmed_at) {
-    return { ...data, alreadyConfirmed: true, confirmationResent: false }
-  }
-
-  return { ...data, accountCreated: Boolean(data.user?.id), confirmationResent: false }
+  const client = auth()
+  const normalized = normalizedEmail(email)
+  savePendingProfile(normalized, profile)
+  const credential = await createUserWithEmailAndPassword(client, normalized, password)
+  if (profile?.fullName) await updateProfile(credential.user, { displayName: String(profile.fullName).trim() })
+  await sendEmailVerification(credential.user, emailRedirectTo ? { url: emailRedirectTo, handleCodeInApp: false } : undefined)
+  return { user: credential.user, accountCreated: true, verificationSent: true, alreadyConfirmed: false }
 }
 
 export async function signInWithEmail({ email, password }) {
-  const db = client()
-  const { data, error } = await db.auth.signInWithPassword({
-    email: email.trim().toLowerCase(),
-    password,
-  })
-  if (error) throw error
-
-  const { data: assurance, error: assuranceError } =
-    await db.auth.mfa.getAuthenticatorAssuranceLevel()
-  if (assuranceError) throw assuranceError
-
-  return {
-    ...data,
-    requiresMfa: assurance.nextLevel === 'aal2' &&
-      assurance.currentLevel !== 'aal2',
+  const client = auth()
+  try {
+    const credential = await signInWithEmailAndPassword(client, normalizedEmail(email), password)
+    await reload(credential.user)
+    if (!credential.user.emailVerified) {
+      const error = new Error('Your email is not verified yet. Open the verification link we sent, then sign in again.')
+      error.code = 'auth/email-not-verified'
+      throw error
+    }
+    const profile = await provisionVerifiedUser(credential.user)
+    return { user: credential.user, profile, requiresMfa: false }
+  } catch (error) {
+    if (error?.code === 'auth/multi-factor-auth-required') {
+      pendingMfaResolver = getMultiFactorResolver(client, error)
+      return { user: null, requiresMfa: true }
+    }
+    throw error
   }
-}
-
-export async function enrollAdminTotp() {
-  const db = client()
-  const { data, error } = await db.auth.mfa.enroll({
-    factorType: 'totp',
-    friendlyName: 'VibeWave Admin',
-  })
-  if (error) throw error
-  return { factorId: data.id, qrCode: data.totp.qr_code, secret: data.totp.secret }
-}
-
-export async function verifyTotp({ factorId, code }) {
-  const db = client()
-  const { data: challenge, error: challengeError } =
-    await db.auth.mfa.challenge({ factorId })
-  if (challengeError) throw challengeError
-
-  const { data, error } = await db.auth.mfa.verify({
-    factorId,
-    challengeId: challenge.id,
-    code: String(code).replace(/\s/g, ''),
-  })
-  if (error) throw error
-  return data
-}
-
-export async function verifyAdminAccess() {
-  const db = client()
-  const { data: userData, error: userError } = await db.auth.getUser()
-  if (userError) throw userError
-  if (!userData.user) throw new Error('Sign in required.')
-
-  // Authorization must come from server-managed app_metadata, never user_metadata.
-  if (userData.user.app_metadata?.role !== 'admin') {
-    throw new Error('Admin access denied.')
-  }
-
-  const { data: assurance, error: assuranceError } =
-    await db.auth.mfa.getAuthenticatorAssuranceLevel()
-  if (assuranceError) throw assuranceError
-  if (assurance.currentLevel !== 'aal2') {
-    throw new Error('Complete administrator two-factor authentication first.')
-  }
-  return userData.user
 }
 
 export async function getSession() {
-  const db = client()
-  const { data, error } = await db.auth.getSession()
-  if (error) throw error
-  return data.session
+  const user = auth().currentUser
+  return { data: { session: await makeSession(user) }, error: null }
+}
+
+export function onAuthStateChange(callback) {
+  const unsubscribe = firebaseOnAuthStateChanged(auth(), async user => {
+    try {
+      callback(user ? 'SIGNED_IN' : 'SIGNED_OUT', await makeSession(user))
+    } catch {
+      callback(user ? 'SIGNED_IN' : 'SIGNED_OUT', user ? { user, access_token: null } : null)
+    }
+  })
+  return { data: { subscription: { unsubscribe } } }
+}
+
+export async function getUser() {
+  return { data: { user: auth().currentUser }, error: null }
 }
 
 export async function signOut() {
-  const db = client()
-  const { error } = await db.auth.signOut()
-  if (error) throw error
+  pendingMfaResolver = null
+  pendingTotpSecret = null
+  await firebaseSignOut(auth())
 }
 
-export async function verifyEmailSignup({ email, token }) {
-  const db = client()
-  const { data, error } = await db.auth.verifyOtp({
-    email: email.trim().toLowerCase(),
-    token: String(token).replace(/\s/g, ''),
-    type: 'signup',
-  })
-  if (error) throw error
-  return data
+export async function verifyEmailSignup({ email }) {
+  const user = auth().currentUser
+  if (!user || normalizedEmail(user.email) !== normalizedEmail(email)) {
+    throw new Error('Sign in with the email address you registered, then open its verification link.')
+  }
+  const result = await provisionVerifiedUser(user)
+  return { user, profile: result }
 }
 
 export async function resendSignupEmail({ email, redirectTo }) {
-  const db = client()
-  const { data, error } = await db.auth.resend({
-    type: 'signup',
-    email: email.trim().toLowerCase(),
-    options: redirectTo ? { emailRedirectTo: redirectTo } : undefined,
-  })
-  if (error) throw error
-  return data
+  const user = auth().currentUser
+  if (!user || normalizedEmail(user.email) !== normalizedEmail(email)) {
+    throw new Error('Sign in with this email first, then request another verification link.')
+  }
+  await reload(user)
+  if (user.emailVerified) throw new Error('This email is already verified. You can sign in.')
+  await sendEmailVerification(user, redirectTo ? { url: redirectTo, handleCodeInApp: false } : undefined)
+  return { verificationSent: true }
 }
 
 export async function requestPasswordReset({ email, redirectTo }) {
-  const db = client()
-  const { data, error } = await db.auth.resetPasswordForEmail(
-    email.trim().toLowerCase(),
-    redirectTo ? { redirectTo } : undefined,
-  )
-  if (error) throw error
-  return data
+  await sendPasswordResetEmail(auth(), normalizedEmail(email), redirectTo ? { url: redirectTo, handleCodeInApp: false } : undefined)
+  return { accepted: true }
 }
 
 export async function updateAccountPassword({ password }) {
-  const db = client()
-  const { data, error } = await db.auth.updateUser({ password })
-  if (error) throw error
-  return data
+  const user = auth().currentUser
+  if (!user) throw new Error('Open the password-reset link from Firebase first, then return to VibeWave.')
+  await updatePassword(user, password)
+  return { user }
 }
 
-export async function sendPhoneOtp({ phone }) {
-  const db = client()
-  const normalizedPhone = String(phone || '').replace(/[\s()-]/g, '')
-  if (!/^\+[1-9]\d{7,14}$/.test(normalizedPhone)) {
-    throw new Error('Enter a valid phone number with its international country code.')
+export async function enrollAdminTotp({ password }) {
+  const user = auth().currentUser
+  if (!user?.email) throw new Error('Sign in with the administrator email first.')
+  if (!password) throw new Error('Enter your current password again to set up administrator two-factor authentication.')
+  const credential = EmailAuthProvider.credential(user.email, password)
+  await reauthenticateWithCredential(user, credential)
+  const session = await multiFactor(user).getSession()
+  pendingTotpSecret = await TotpMultiFactorGenerator.generateSecret(session)
+  return {
+    factorId: 'pending-firebase-totp',
+    qrCode: null,
+    secret: pendingTotpSecret.secretKey,
+    qrCodeUrl: pendingTotpSecret.generateQrCodeUrl(user.email, 'VibeWave Admin'),
   }
-  const { data, error } = await db.functions.invoke('phone-otp', {
-    body: { action: 'send', phone: normalizedPhone },
-  })
-  if (error) throw error
-  if (data?.error) throw new Error(data.error)
-  return data
 }
 
-export async function verifyPhoneOtp({ token }) {
-  const db = client()
-  const code = String(token || '').replace(/\s/g, '')
-  if (!/^\d{6}$/.test(code)) throw new Error('Enter the 6-digit SMS code.')
-  const { data, error } = await db.functions.invoke('phone-otp', {
-    body: { action: 'verify', code },
-  })
-  if (error) throw error
-  if (data?.error) throw new Error(data.error)
-  return data
+export async function verifyTotp({ code }) {
+  const otp = String(code || '').replace(/\s/g, '')
+  if (!/^\d{6}$/.test(otp)) throw new Error('Enter the current 6-digit authenticator code.')
+  if (pendingTotpSecret) {
+    const user = auth().currentUser
+    if (!user) throw new Error('Your administrator session expired. Sign in again.')
+    const assertion = TotpMultiFactorGenerator.assertionForEnrollment(pendingTotpSecret, otp)
+    await multiFactor(user).enroll(assertion, 'VibeWave Admin')
+    pendingTotpSecret = null
+    await user.getIdToken(true)
+    return { enrolled: true, user }
+  }
+  if (pendingMfaResolver) {
+    const hint = pendingMfaResolver.hints.find(item => item.factorId === TotpMultiFactorGenerator.FACTOR_ID)
+    if (!hint) throw new Error('No supported authenticator factor is enrolled for this account.')
+    const assertion = TotpMultiFactorGenerator.assertionForSignIn(hint.uid, otp)
+    const credential = await pendingMfaResolver.resolveSignIn(assertion)
+    pendingMfaResolver = null
+    await provisionVerifiedUser(credential.user)
+    await credential.user.getIdToken(true)
+    return { user: credential.user }
+  }
+  throw new Error('No administrator authenticator challenge is active. Sign in again.')
+}
+
+export async function getAuthStatus() {
+  const user = auth().currentUser
+  if (!user) throw new Error('Sign in required.')
+  await reload(user)
+  if (!user.emailVerified) throw new Error('Verify your email address first.')
+  return cloudflareApi.getAuthStatus({ accessToken: await user.getIdToken(true) })
+}
+
+export async function verifyAdminAccess() {
+  const user = auth().currentUser
+  if (!user) throw new Error('Sign in required.')
+  const status = await getAuthStatus()
+  if (!status.is_admin) throw new Error('Admin access denied.')
+  if (Number(status.mfa_level || 0) < 2) throw new Error('Complete Firebase authenticator verification before opening the admin panel.')
+  return user
+}
+
+export async function sendPhoneOtp() {
+  throw new Error('SMS verification is not enabled in Firebase for this VibeWave project yet. Phone number entry remains optional; email verification is required.')
+}
+
+export async function verifyPhoneOtp() {
+  throw new Error('SMS verification is not enabled in Firebase for this VibeWave project yet. Your account can be activated with verified email.')
 }
