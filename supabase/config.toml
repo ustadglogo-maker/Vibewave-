@@ -1,0 +1,5 @@
+project_id = "qjlyxztjoiucosucrmeg"
+
+[auth.third_party.firebase]
+enabled = true
+project_id = "vibewave-b97c1"
