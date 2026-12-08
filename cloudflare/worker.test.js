@@ -41,6 +41,16 @@ test("integration readiness reports configured services without exposing secret 
   assert.equal(JSON.stringify(body).includes("test-resend-secret"), false);
 });
 
+test("AI integration is not reported configured without the OpenAI moderation secret", async () => {
+  const { env } = makeEnv();
+  env.AI_API_KEY = "unrelated-ai-secret";
+  const response = await worker.fetch(new Request("https://api.test/api/integrations/status"), env);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.integrations.ai.configured, false);
+  assert.equal(JSON.stringify(body).includes("unrelated-ai-secret"), false);
+});
+
 test("LiveKit token endpoint rejects untrusted origins", async () => {
   const { env } = makeEnv();
   env.LIVEKIT_API_KEY = "key";
