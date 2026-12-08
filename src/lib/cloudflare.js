@@ -82,12 +82,13 @@ export const cloudflareApi = {
       body: JSON.stringify({ body: body.trim() }),
     });
   },
+  getMyNotifications: ({ accessToken }) => request("/api/me/notifications", { headers: accessToken ? { Authorization: "Bearer " + accessToken } : {} }),
   getAdminModerationQueue: ({ accessToken }) => request("/api/admin/moderation/queue", {
     headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
   }),
   decideAdminModeration: ({ targetType, targetId, decision, reason, accessToken }) => {
     if (!["comment", "video", "ad"].includes(targetType)) throw new Error("Unsupported moderation item.");
-    if (!targetId || !["approved", "rejected"].includes(decision)) throw new Error("A target and valid decision are required.");
+    if (!targetId || !["approved", "rejected", "sensitive"].includes(decision)) throw new Error("A target and valid decision are required.");
     return request(`/api/admin/moderation/${targetType}/${encodeURIComponent(targetId)}/decision`, {
       method: "POST",
       headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
