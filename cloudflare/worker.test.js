@@ -314,11 +314,11 @@ test("public profile videos are restricted to approved non-hidden posts", async 
   assert.match(videoSql, /shadow_hidden = 0/);
 });
 
-test("following feed remains explicitly unavailable until auth exists", async () => {
+test("following feed requires an authenticated Cloudflare session", async () => {
   const { env } = makeEnv();
   const response = await worker.fetch(new Request("https://api.test/api/feed?feed_mode=following"), env);
-  assert.equal(response.status, 501);
-  assert.match((await response.json()).error, /authenticated Cloudflare session/);
+  assert.equal(response.status, 401);
+  assert.match((await response.json()).error, /Sign in to view your Following feed/);
 });
 
 test("unknown API endpoints do not pretend to be implemented", async () => {
