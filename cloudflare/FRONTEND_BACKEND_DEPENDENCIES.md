@@ -4,7 +4,7 @@
 **Inspection:** 2026-12-08  
 **Purpose:** prevent partial Cloudflare read routing from being mistaken for a complete backend migration.
 
-This inventory was extracted from the current JavaScript/JSX files under `src/`. It records the Supabase dependencies the frontend still calls and distinguishes them from the small set of Cloudflare public-read adapters currently wired in the UI.
+This inventory was extracted from the current JavaScript/JSX files under `src/`. It records the Supabase dependencies the frontend still calls and distinguishes them from Cloudflare read and authenticated-write adapters wired into the UI.
 
 ## Current Cloudflare routes wired into the frontend
 
@@ -19,11 +19,11 @@ This inventory was extracted from the current JavaScript/JSX files under `src/`.
 
 ## Supabase RPC dependencies still present
 
-These 23 RPC names are still referenced by the frontend source. Only the read operations explicitly listed above have Cloudflare replacements wired into the frontend. All other calls remain Supabase dependencies.
+These 23 RPC names are still referenced by the frontend source. The Cloudflare comment-create route now handles migrated D1 accounts; `vw_add_video_comment` remains as a compatibility fallback for accounts not yet migrated. Admin moderation and the other listed RPC operations remain Supabase dependencies.
 
 | Supabase RPC | Current migration status |
 |---|---|
-| `vw_add_video_comment` | Supabase write remains |
+| `vw_add_video_comment` | Supabase compatibility fallback remains for accounts not yet migrated; migrated D1 accounts use `POST /api/videos/:videoId/comments` |
 | `vw_admin_dashboard` | Supabase admin read remains |
 | `vw_admin_get_platform_settings` | Supabase admin read remains |
 | `vw_admin_list_feature_flags` | Supabase admin read remains |
@@ -70,7 +70,7 @@ The browser still uses Supabase Auth for:
 - TOTP MFA enrollment, challenge and verification.
 - Admin role / MFA assurance checks and sign-out.
 
-Cloudflare authentication is not implemented. The Cloudflare read client intentionally sends requests without credentials; it is not an authenticated session bridge.
+Cloudflare-native authentication is not implemented. Public Cloudflare reads are anonymous; authenticated Worker actions receive the current Supabase access token as a bearer token. This transitional bridge does not replace Supabase Auth or create Cloudflare-native sessions.
 
 ## Release gates before switching off Supabase
 
