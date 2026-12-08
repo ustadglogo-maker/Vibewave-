@@ -418,11 +418,15 @@ function AuthPage(){
       setBusy(true)
       try{
         const signupResult=await signUpWithEmail({email,password,profile:{username:data.username,fullName:data.fullName,phone:normalizedPhone,country:getSelectedCountry(country)?.name||'Other',city:data.city,dateOfBirth:data.dateOfBirth,gender},emailRedirectTo:VIBEWAVE_AUTH_REDIRECT})
-        if(signupResult.existingAccount || signupResult.alreadyConfirmed){
+        if(signupResult.alreadyConfirmed){
           clearPendingSignup()
           setTab('Login')
           setStep('form')
-          setMsg(signupResult.alreadyConfirmed ? 'This email is already registered and confirmed. Sign in with your existing password, or use Forgot password if you need to reset it.' : 'This email is already registered, but its confirmation status is not available here. Try signing in if you have confirmed it. If not, return to registration and request confirmation again. We will not claim an email was delivered unless delivery is confirmed.')
+          setMsg('This email is already registered and confirmed. Sign in with your existing password, or use Forgot password if you need to reset it.')
+        }else if(signupResult.existingAccount){
+          savePendingSignup(email)
+          setStep('verify')
+          setMsg('An account with this email already exists, but its confirmation status is not available here. If you have not verified it, you can request another confirmation email below. If it is already verified, return to sign in. We will not claim an email was delivered unless delivery is confirmed.')
         }else{
           savePendingSignup(email)
           setStep('verify')
