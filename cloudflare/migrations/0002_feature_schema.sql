@@ -1,5 +1,5 @@
 -- VibeWave D1 feature-parity foundation.
--- Additive only: preserves existing rows and does not modify the live Render/Supabase app.
+-- Additive only: preserves existing rows and does not modify the live production application.
 -- IDs are TEXT UUIDs. Timestamps are ISO-8601 UTC strings.
 PRAGMA foreign_keys = ON;
 
