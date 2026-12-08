@@ -1,14 +1,13 @@
 # Firebase Authentication and Cloudflare identity
 
-## Target architecture
+## Architecture
 
 - Firebase Authentication owns credential creation, sign-in, email verification, password recovery, session refresh and TOTP enrollment/challenges.
 - Firebase ID tokens are sent as bearer tokens to the Cloudflare Worker.
 - The Worker verifies token signature, issuer, audience, expiry and verified-email claim using Firebase public keys.
 - Cloudflare D1 owns the VibeWave profile, account status and authorization role.
 - A Firebase UID is linked to one D1 profile by verified email. The browser cannot choose or submit a role.
-- Administrator routes require both D1 role = admin and a fresh Firebase TOTP sign-in.
-- Firebase Cloud Functions synchronize Firebase admin custom claims only after a completed TOTP sign-in and a positive D1 role lookup.
+- Administrator routes require both D1 role = admin and a fresh Firebase TOTP sign-in. The Worker enforces both checks on every privileged request.
 
 ## Registration and sign-in
 
