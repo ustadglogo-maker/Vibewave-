@@ -21,9 +21,9 @@ This inventory was extracted from the current JavaScript/JSX files under `src/`.
 | Video like toggle | `POST /api/videos/:videoId/like` | Authenticated Worker endpoint; frontend uses it when the D1 account row exists, with legacy Supabase fallback during data migration |
 | Creator follow toggle | `POST /api/users/:userId/follow` | Authenticated Worker endpoint; prevents self-follow and requires both accounts active in D1; legacy Supabase fallback during data migration |
 | Save / unsave video | `POST /api/videos/:videoId/save` | Authenticated Worker endpoint; only approved, non-hidden posts can be saved; legacy Supabase fallback during data migration |
-| Create video comment | `POST /api/videos/:videoId/comments` | Authenticated Worker endpoint; OpenAI moderation when configured; all comments remain pending for administrator approval; AI outage fails closed to manual review |
-| Admin moderation queue | `GET /api/admin/moderation/queue` | Requires active D1 admin role and MFA level 2; lists pending comments, videos, reports, ads and other approvals |
-| Admin moderation decision | `POST /api/admin/moderation/:type/:id/decision` | Requires active D1 admin role and MFA level 2; supports approve/reject for migrated comments, videos and ads; decisions are audit logged |
+| Create video comment | `POST /api/videos/:videoId/comments` | Authenticated Worker endpoint; published immediately; OpenAI moderation runs asynchronously; flagged or unavailable checks create private administrator alerts; administrators can remove already-published content; AI outage fails closed to manual review |
+| Admin moderation queue | `GET /api/admin/moderation/queue` | Requires active D1 admin role and MFA level 2; lists pending items, AI alerts, recent AI decisions, reports, ads and other approvals |
+| Admin moderation decision | `POST /api/admin/moderation/:type/:id/decision` | Requires active D1 admin role and MFA level 2; supports approve/reject of pending items and removal of already-published comments/videos; decisions are audit logged |
 
 ## Supabase RPC dependencies still present
 
