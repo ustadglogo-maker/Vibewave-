@@ -422,7 +422,7 @@ function AuthPage(){
           clearPendingSignup()
           setTab('Login')
           setStep('form')
-          setMsg('This email is already registered and verified. Sign in with your existing password, or use Forgot password if you need to reset it.')
+          setMsg(signupResult.alreadyConfirmed ? 'This email is already registered and confirmed. Sign in with your existing password, or use Forgot password if you need to reset it.' : 'This email is already registered, but its confirmation status is not available here. Try signing in if you have confirmed it. If not, return to registration and request confirmation again. We will not claim an email was delivered unless delivery is confirmed.')
         }else{
           savePendingSignup(email)
           setStep('verify')
