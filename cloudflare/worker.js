@@ -381,6 +381,34 @@ async function runAiModeration(env, targetType, targetId, content, userId = null
   }
 }
 
+async function analyzePostMedia(env, mediaUrl, userId) {
+  const unavailable = { status: "unavailable", is_sensitive: false };
+  if (!env.OPENAI_API_KEY || !env.SUPABASE_URL || typeof mediaUrl !== "string") return unavailable;
+  try {
+    const trustedBase = new URL(env.SUPABASE_URL);
+    const media = new URL(mediaUrl);
+    const ownedStoragePrefix = "/storage/v1/object/sign/vibewave-videos/" + encodeURIComponent(userId) + "/";
+    if (media.origin !== trustedBase.origin || !media.pathname.startsWith(ownedStoragePrefix) || !media.searchParams.has("token")) return unavailable;
+    const response = await fetch("https://api.openai.com/v1/moderations", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + env.OPENAI_API_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "omni-moderation-latest",
+        input: [{ type: "image_url", image_url: { url: media.href } }],
+      }),
+    });
+    if (!response.ok) throw new Error("Media moderation service returned " + response.status);
+    const payload = await response.json();
+    const result = payload.results?.[0];
+    if (!result || typeof result.flagged !== "boolean") throw new Error("Media moderation response was incomplete");
+    const graphicScore = Number(result.category_scores?.["violence/graphic"] || 0);
+    const graphicFlag = result.categories?.["violence/graphic"] === true;
+    return { status: "completed", is_sensitive: graphicFlag || graphicScore >= 0.60 };
+  } catch {
+    return unavailable;
+  }
+}
+
 async function analyzePostContent(env, content) {
   const unavailable = { status: "unavailable", ai_generated_status: "unavailable", fact_check_status: "unavailable", fact_check_reason: "We could not complete the automatic AI and fact-check analysis. Your post remains public. Please review factual claims before sharing.", fact_check_sources: [] };
   if (!env.OPENAI_API_KEY) return unavailable;
@@ -832,9 +860,20 @@ export default {
         if (!user || user.account_status !== "active") return json({ error: "A valid signed-in account is required" }, 401, origin);
         const input = await request.json().catch(() => ({}));
         const content = typeof input.content === "string" ? input.content.trim() : "";
-        if (!content || content.length > 8000) return json({ error: "Post text must contain 1–8,000 characters" }, 400, origin);
-        const analysis = await analyzePostContent(env, content);
-        return json({ ...analysis, published: true }, 200, origin);
+        const mediaUrl = typeof input.media_url === "string" ? input.media_url.trim() : "";
+        if ((!content && !mediaUrl) || content.length > 8000 || mediaUrl.length > 5000) {
+          return json({ error: "Provide post text (up to 8,000 characters) or an uploaded image/thumbnail to analyze." }, 400, origin);
+        }
+        const analysis = content
+          ? await analyzePostContent(env, content)
+          : { status: "not_requested", ai_generated_status: "not_checked", fact_check_status: "not_checked", fact_check_reason: "", fact_check_sources: [] };
+        const mediaAnalysis = mediaUrl ? await analyzePostMedia(env, mediaUrl, user.id) : { status: "not_requested", is_sensitive: false };
+        return json({
+          ...analysis,
+          media_analysis_status: mediaAnalysis.status,
+          is_sensitive: mediaAnalysis.is_sensitive === true,
+          published: true,
+        }, 200, origin);
       }
       if (url.pathname === "/api/me/notifications" && request.method === "GET") {
         const user = await authenticatedUser(request, env);
