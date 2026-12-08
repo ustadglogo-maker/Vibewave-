@@ -240,9 +240,13 @@ function ProfilePage(){
     const load=async sessionUser=>{
       if(!sessionUser){if(active){setUser(null);setProfile(null);setLoading(false)}return}
       setUser(sessionUser)
-      const {data,error}=await supabase.from('users')
+      let {data,error}=await supabase.from('users')
         .select('username,full_name,city,bio,avatar_url,cover_url,website_url,app_url,presence_visibility,is_verified,phone_verified,created_at')
         .eq('id',sessionUser.id).maybeSingle()
+      if(error&&/website_url|app_url|column/i.test(error.message||'')){
+        const legacy=await supabase.from('users').select('username,full_name,city,bio,avatar_url,cover_url,presence_visibility,is_verified,phone_verified,created_at').eq('id',sessionUser.id).maybeSingle()
+        data=legacy.data;error=legacy.error
+      }
       if(!active)return
       if(error){setNotice(error.message);setLoading(false);return}
       const row=data||{}
@@ -303,10 +307,17 @@ function ProfilePage(){
         app_url:draft.app_url.trim()||null,
         presence_visibility:draft.presence_visibility,
       }
-      const {data,error}=await supabase.from('users').update(payload).eq('id',user.id)
+      let {data,error}=await supabase.from('users').update(payload).eq('id',user.id)
         .select('username,full_name,city,bio,avatar_url,cover_url,website_url,app_url,presence_visibility,is_verified,phone_verified,created_at').single()
+      let linksNeedMigration=false
+      if(error&&/website_url|app_url|column/i.test(error.message||'')){
+        const legacyPayload={...payload};delete legacyPayload.website_url;delete legacyPayload.app_url
+        const legacy=await supabase.from('users').update(legacyPayload).eq('id',user.id)
+          .select('username,full_name,city,bio,avatar_url,cover_url,presence_visibility,is_verified,phone_verified,created_at').single()
+        data=legacy.data;error=legacy.error;linksNeedMigration=Boolean(draft.website_url.trim()||draft.app_url.trim())
+      }
       if(error)throw error
-      setProfile(data);setEditing(false);setNotice('Your profile has been saved.')
+      setProfile({...data,website_url:data.website_url||'',app_url:data.app_url||''});setEditing(false);setNotice(linksNeedMigration?'Your profile details were saved. Website and app links will save after the profile-links database update is applied.':'Your profile has been saved.')
     }catch(error){setNotice(error.message||'Could not save your profile.')}
     finally{setSaving(false)}
   }
@@ -395,14 +406,22 @@ function PublicProfilePage(){
      }
     }
     if(!supabase)throw new Error('Creator profiles are temporarily unavailable.')
-    const {data:creator,error:profileError}=await supabase.from('users')
+    let {data:creator,error:profileError}=await supabase.from('users')
      .select('id,username,full_name,avatar_url,cover_url,bio,website_url,app_url,is_verified,created_at,account_status')
      .eq('username',username).eq('account_status','active').maybeSingle()
+    if(profileError&&/website_url|app_url|column/i.test(profileError.message||'')){
+     const legacy=await supabase.from('users').select('id,username,full_name,avatar_url,cover_url,bio,is_verified,created_at,account_status').eq('username',username).eq('account_status','active').maybeSingle()
+     creator=legacy.data;profileError=legacy.error
+    }
     if(profileError)throw profileError
     if(!creator)throw new Error('This creator profile could not be found.')
-    const {data:rows,error:videosError}=await supabase.from('videos')
+    let {data:rows,error:videosError}=await supabase.from('videos')
      .select('id,title,caption,media_type,media_url,thumbnail_url,view_count,created_at,ai_generated_status,fact_check_status,fact_check_reason,fact_check_sources')
      .eq('user_id',creator.id).eq('moderation_status','approved').order('created_at',{ascending:false}).limit(30)
+    if(videosError&&/ai_generated_status|fact_check_status|column/i.test(videosError.message||'')){
+     const legacy=await supabase.from('videos').select('id,title,caption,media_type,media_url,thumbnail_url,view_count,created_at').eq('user_id',creator.id).eq('moderation_status','approved').order('created_at',{ascending:false}).limit(30)
+     rows=legacy.data;videosError=legacy.error
+    }
     if(videosError)throw videosError
     const visibleVideos=await Promise.all((rows||[]).map(async video=>{
      if(!video.media_url||video.media_url.startsWith('http'))return {...video,preview_url:video.media_url||''}
