@@ -150,6 +150,69 @@ async function authenticatedUser(request, env) {
   `).bind(tokenHash).first();
 }
 
+async function requireActiveD1User(env, userId) {
+  return env.DB.prepare("SELECT id FROM users WHERE id = ? AND account_status = 'active' LIMIT 1").bind(userId).first();
+}
+async function toggleVideoLike(env, user, videoId) {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(videoId)) return { error: "Invalid video id", status: 400 };
+  if (!await requireActiveD1User(env, user.id)) return { error: "Active account required", status: 403 };
+  const video = await env.DB.prepare("SELECT id FROM videos WHERE id = ? AND moderation_status = 'approved' AND shadow_hidden = 0 LIMIT 1").bind(videoId).first();
+  if (!video) return { error: "Video is unavailable", status: 404 };
+  const existing = await env.DB.prepare("SELECT id FROM likes WHERE video_id = ? AND user_id = ? LIMIT 1").bind(videoId, user.id).first();
+  if (existing) {
+    await env.DB.prepare("DELETE FROM likes WHERE video_id = ? AND user_id = ?").bind(videoId, user.id).run();
+    const count = await env.DB.prepare("SELECT COUNT(*) AS count FROM likes WHERE video_id = ?").bind(videoId).first();
+    return { liked: false, like_count: Number(count?.count || 0) };
+  }
+  await env.DB.prepare("INSERT INTO likes (id, video_id, user_id) VALUES (?, ?, ?)").bind(crypto.randomUUID(), videoId, user.id).run();
+  const count = await env.DB.prepare("SELECT COUNT(*) AS count FROM likes WHERE video_id = ?").bind(videoId).first();
+  return { liked: true, like_count: Number(count?.count || 0) };
+}
+async function toggleFollow(env, user, targetUserId) {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(targetUserId)) return { error: "Invalid creator id", status: 400 };
+  if (targetUserId === user.id) return { error: "You cannot follow yourself", status: 400 };
+  if (!await requireActiveD1User(env, user.id)) return { error: "Active account required", status: 403 };
+  if (!await requireActiveD1User(env, targetUserId)) return { error: "Creator is unavailable", status: 404 };
+  const existing = await env.DB.prepare("SELECT id FROM follows WHERE follower_id = ? AND followed_id = ? LIMIT 1").bind(user.id, targetUserId).first();
+  if (existing) {
+    await env.DB.prepare("DELETE FROM follows WHERE follower_id = ? AND followed_id = ?").bind(user.id, targetUserId).run();
+    return { following: false };
+  }
+  await env.DB.prepare("INSERT INTO follows (id, follower_id, followed_id) VALUES (?, ?, ?)").bind(crypto.randomUUID(), user.id, targetUserId).run();
+  return { following: true };
+}
+async function toggleSavedVideo(env, user, videoId) {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(videoId)) return { error: "Invalid video id", status: 400 };
+  if (!await requireActiveD1User(env, user.id)) return { error: "Active account required", status: 403 };
+  const video = await env.DB.prepare("SELECT id FROM videos WHERE id = ? AND moderation_status = 'approved' AND shadow_hidden = 0 LIMIT 1").bind(videoId).first();
+  if (!video) return { error: "Video is unavailable", status: 404 };
+  const existing = await env.DB.prepare("SELECT id FROM saved_videos WHERE video_id = ? AND user_id = ? LIMIT 1").bind(videoId, user.id).first();
+  if (existing) {
+    await env.DB.prepare("DELETE FROM saved_videos WHERE video_id = ? AND user_id = ?").bind(videoId, user.id).run();
+    return { saved: false };
+  }
+  await env.DB.prepare("INSERT INTO saved_videos (id, video_id, user_id) VALUES (?, ?, ?)").bind(crypto.randomUUID(), videoId, user.id).run();
+  return { saved: true };
+}
+async function socialState(env, user, url) {
+  if (!await requireActiveD1User(env, user.id)) return { error: "Active account required", status: 403 };
+  const parseIds = (name) => {
+    const raw = url.searchParams.get(name) || "";
+    if (!raw) return [];
+    const values = [...new Set(raw.split(",").filter(Boolean))];
+    if (values.length > 50 || values.some((value) => !/^[a-zA-Z0-9_-]{1,128}$/.test(value))) return false;
+    return values;
+  };
+  const videoIds = parseIds("video_ids"), creatorIds = parseIds("creator_ids");
+  if (videoIds === false || creatorIds === false) return { error: "Invalid social state query", status: 400 };
+  const [likes, follows, saved] = await Promise.all([
+    videoIds.length ? env.DB.prepare(`SELECT video_id FROM likes WHERE user_id = ? AND video_id IN (${videoIds.map(() => "?").join(",")})`).bind(user.id, ...videoIds).all() : Promise.resolve({ results: [] }),
+    creatorIds.length ? env.DB.prepare(`SELECT followed_id FROM follows WHERE follower_id = ? AND followed_id IN (${creatorIds.map(() => "?").join(",")})`).bind(user.id, ...creatorIds).all() : Promise.resolve({ results: [] }),
+    videoIds.length ? env.DB.prepare(`SELECT video_id FROM saved_videos WHERE user_id = ? AND video_id IN (${videoIds.map(() => "?").join(",")})`).bind(user.id, ...videoIds).all() : Promise.resolve({ results: [] }),
+  ]);
+  return { liked_video_ids: (likes.results || []).map(x => x.video_id), followed_creator_ids: (follows.results || []).map(x => x.followed_id), saved_video_ids: (saved.results || []).map(x => x.video_id) };
+}
+
 async function createLiveKitToken(env, user, room) {
   const now = Math.floor(Date.now() / 1000);
   const header = base64Url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
@@ -439,6 +502,33 @@ export default {
         return json({ stations: result.results || [] }, 200, origin);
       }
       if (url.pathname === "/api/feed" && request.method === "GET") { const feed = await publicFeed(env, url); return json(feed, feed.status || 200, origin); }
+      const likeMatch = url.pathname.match(/^\/api\/videos\/([^/]+)\/like$/);
+      if (likeMatch && request.method === "POST") {
+        const user = await authenticatedUser(request, env);
+        if (!user) return json({ error: "Sign in to like videos" }, 401, origin);
+        const result = await toggleVideoLike(env, user, likeMatch[1]);
+        return json(result, result.status || 200, origin);
+      }
+      const saveMatch = url.pathname.match(/^\/api\/videos\/([^/]+)\/save$/);
+      if (saveMatch && request.method === "POST") {
+        const user = await authenticatedUser(request, env);
+        if (!user) return json({ error: "Sign in to save videos" }, 401, origin);
+        const result = await toggleSavedVideo(env, user, saveMatch[1]);
+        return json(result, result.status || 200, origin);
+      }
+      const followMatch = url.pathname.match(/^\/api\/users\/([^/]+)\/follow$/);
+      if (followMatch && request.method === "POST") {
+        const user = await authenticatedUser(request, env);
+        if (!user) return json({ error: "Sign in to follow creators" }, 401, origin);
+        const result = await toggleFollow(env, user, followMatch[1]);
+        return json(result, result.status || 200, origin);
+      }
+      if (url.pathname === "/api/me/social-state" && request.method === "GET") {
+        const user = await authenticatedUser(request, env);
+        if (!user) return json({ error: "Sign in to view your social state" }, 401, origin);
+        const result = await socialState(env, user, url);
+        return json(result, result.status || 200, origin);
+      }
       const commentsMatch = url.pathname.match(/^\/api\/videos\/([^/]+)\/comments$/);
       if (commentsMatch && request.method === "GET") {
         const result = await publicVideoComments(env, commentsMatch[1], url);
