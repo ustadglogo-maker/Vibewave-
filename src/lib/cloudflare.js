@@ -28,26 +28,74 @@ async function request(path, options = {}) {
 
 export const cloudflareApi = {
   health: () => request("/health"),
-  uploadMediaAsset: ({ file, accessToken, onProgress }) => new Promise((resolve, reject) => {
-    if (!file) return reject(new Error("Choose a file to upload."));
-    if (!accessToken) return reject(new Error("Sign in before uploading."));
-    const params = new URLSearchParams({ filename: file.name || "upload" });
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", cloudflareApiUrl() + "/api/media/upload?" + params.toString());
-    xhr.setRequestHeader("Authorization", "Bearer " + accessToken);
-    xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
-    xhr.upload.onprogress = event => {
-      if (event.lengthComputable && typeof onProgress === "function") onProgress(Math.round(event.loaded / event.total * 100));
-    };
-    xhr.onload = () => {
-      let payload = {};
-      try { payload = JSON.parse(xhr.responseText || "{}"); } catch {}
-      if (xhr.status >= 200 && xhr.status < 300) resolve(payload);
-      else reject(new Error(payload.error || "Media upload failed (" + xhr.status + ")"));
-    };
-    xhr.onerror = () => reject(new Error("Network error while uploading media."));
-    xhr.send(file);
-  }),
+  uploadMediaAsset: async ({ file, accessToken, onProgress }) => {
+    if (!file) throw new Error("Choose a file to upload.");
+    if (!accessToken) throw new Error("Sign in before uploading.");
+    if (file.size > 1024 * 1024 * 1024) throw new Error("Files must be 1 GB or smaller.");
+    const headers = accessToken ? { Authorization: "Bearer " + accessToken } : {};
+    const chunkSize = 8 * 1024 * 1024;
+    if (file.size > chunkSize) {
+      const expectedParts = Math.ceil(file.size / chunkSize);
+      const session = await request("/api/media/multipart/start", {
+        method: "POST", headers,
+        body: JSON.stringify({ filename: file.name || "upload", content_type: file.type || "application/octet-stream", size_bytes: file.size, expected_parts: expectedParts }),
+      });
+      const sessionId = session.upload_session_id;
+      if (!sessionId) throw new Error("Cloudflare did not create an upload session.");
+      let uploadedBytes = 0;
+      const sendPart = (partNumber, blob) => new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open("PUT", cloudflareApiUrl() + "/api/media/multipart/" + encodeURIComponent(sessionId) + "/parts/" + partNumber);
+        xhr.setRequestHeader("Authorization", "Bearer " + accessToken);
+        xhr.setRequestHeader("Content-Type", "application/octet-stream");
+        xhr.upload.onprogress = event => {
+          if (event.lengthComputable && typeof onProgress === "function") onProgress(Math.round((uploadedBytes + event.loaded) / file.size * 100));
+        };
+        xhr.onload = () => {
+          let payload = {};
+          try { payload = JSON.parse(xhr.responseText || "{}"); } catch {}
+          if (xhr.status >= 200 && xhr.status < 300) resolve(payload);
+          else reject(new Error(payload.error || "Upload part " + partNumber + " failed (" + xhr.status + ")"));
+        };
+        xhr.onerror = () => reject(new Error("Network error while uploading part " + partNumber + "."));
+        xhr.send(blob);
+      });
+      try {
+        for (let partNumber = 1; partNumber <= expectedParts; partNumber++) {
+          const start = (partNumber - 1) * chunkSize;
+          const blob = file.slice(start, Math.min(start + chunkSize, file.size));
+          await sendPart(partNumber, blob);
+          uploadedBytes += blob.size;
+          if (typeof onProgress === "function") onProgress(Math.round(uploadedBytes / file.size * 100));
+        }
+        return await request("/api/media/multipart/" + encodeURIComponent(sessionId) + "/complete", {
+          method: "POST", headers,
+          body: JSON.stringify({}),
+        });
+      } catch (error) {
+        await request("/api/media/multipart/" + encodeURIComponent(sessionId), { method: "DELETE", headers }).catch(() => {});
+        throw error;
+      }
+    }
+    return new Promise((resolve, reject) => {
+      const params = new URLSearchParams({ filename: file.name || "upload" });
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", cloudflareApiUrl() + "/api/media/upload?" + params.toString());
+      xhr.setRequestHeader("Authorization", "Bearer " + accessToken);
+      xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+      xhr.upload.onprogress = event => {
+        if (event.lengthComputable && typeof onProgress === "function") onProgress(Math.round(event.loaded / event.total * 100));
+      };
+      xhr.onload = () => {
+        let payload = {};
+        try { payload = JSON.parse(xhr.responseText || "{}"); } catch {}
+        if (xhr.status >= 200 && xhr.status < 300) resolve(payload);
+        else reject(new Error(payload.error || "Media upload failed (" + xhr.status + ")"));
+      };
+      xhr.onerror = () => reject(new Error("Network error while uploading media."));
+      xhr.send(file);
+    });
+  },
   publishMediaAssets: ({ mediaAssetId, thumbnailAssetId = null, title = "", caption = "", accessToken }) => request("/api/media/publish", {
     method: "POST",
     headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
