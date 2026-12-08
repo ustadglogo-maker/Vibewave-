@@ -776,7 +776,7 @@ async function startMultipartMediaUpload(env, user, input) {
   if (!Number.isSafeInteger(sizeBytes) || sizeBytes <= 8 * 1024 * 1024 || sizeBytes > MULTIPART_MAX_FILE_BYTES) {
     return { error: "Multipart uploads must be larger than 8 MB and no larger than 1 GB.", status: 413 };
   }
-  if (!Number.isInteger(expectedParts) || expectedParts < 2 || expectedParts > 10000) return { error: "Invalid multipart upload plan.", status: 400 };
+  if (!Number.isInteger(expectedParts) || expectedParts !== Math.ceil(sizeBytes / (8 * 1024 * 1024)) || expectedParts < 2 || expectedParts > 10000) return { error: "Invalid multipart upload plan.", status: 400 };
   const originalName = String(input.filename || "upload").replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120);
   const id = crypto.randomUUID();
   const key = "users/" + user.id + "/" + id + "/" + originalName;
