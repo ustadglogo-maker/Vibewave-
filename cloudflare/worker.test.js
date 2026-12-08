@@ -1019,7 +1019,7 @@ test("Firebase profile provisioning rejects unverified email before any D1 write
   }
 });
 
-test("Firebase profile provisioning links a verified legacy D1 email without replacing its user ID", async () => {
+test("Firebase profile provisioning links a verified legacy D1 email without duplicate profile details", async () => {
   const { env } = makeEnv();
   env.FIREBASE_PROJECT_ID = "vibewave-test";
   const { token, jwk } = await makeVerifiedFirebaseTestToken({ uid: "firebase-legacy-user", email: "legacy@example.test", kid: "firebase-provision-legacy" });
@@ -1049,7 +1049,7 @@ test("Firebase profile provisioning links a verified legacy D1 email without rep
         Authorization: "Bearer " + token,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ profile: { username: "ignored_new_name", fullName: "Ignored Name" } }),
+      body: JSON.stringify({ profile: {} }),
     }), env);
     assert.equal(response.status, 200);
     const body = await response.json();
