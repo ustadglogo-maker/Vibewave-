@@ -168,7 +168,7 @@ async function verifyFirebaseIdToken(token, env) {
     await env.DB.prepare("UPDATE users SET firebase_uid = COALESCE(firebase_uid, ?) WHERE id = ? AND (firebase_uid IS NULL OR firebase_uid = ?)").bind(claims.uid, profile.id, claims.uid).run();
     const linked = await env.DB.prepare("SELECT id, username, full_name, account_status FROM users WHERE id = ? AND firebase_uid = ? LIMIT 1").bind(profile.id, claims.uid).first();
     if (!linked || linked.account_status !== "active") return null;
-    return { ...linked, mfa_level: 1, auth_provider: "firebase" };
+    return { ...linked, mfa_level: claims.firebase?.sign_in_second_factor === "totp" ? 2 : 1, auth_provider: "firebase" };
   } catch { return null; }
 }
 
@@ -939,6 +939,25 @@ export default {
             ai: { configured: Boolean(env.AI && typeof env.AI.run === "function"), provider: "cloudflare_workers_ai", model: "@cf/meta/llama-guard-3-8b" },
             payments: { configured: Boolean(env.PAYSTACK_SECRET_KEY || env.STRIPE_SECRET_KEY) },
           },
+        }, 200, origin);
+      }
+      if (url.pathname === "/api/me/auth-status" && request.method === "GET") {
+        const user = await authenticatedUser(request, env);
+        if (!user || user.account_status !== "active") {
+          return json({ error: "Sign in with a verified, active VibeWave account." }, 401, origin);
+        }
+        const account = await env.DB.prepare(
+          "SELECT role, account_status FROM users WHERE id = ? LIMIT 1"
+        ).bind(user.id).first();
+        if (!account || account.account_status !== "active") {
+          return json({ error: "This VibeWave account is not active." }, 403, origin);
+        }
+        return json({
+          user_id: user.id,
+          account_status: account.account_status,
+          is_admin: account.role === "admin",
+          mfa_level: Number(user.mfa_level || 1),
+          auth_provider: user.auth_provider || "firebase",
         }, 200, origin);
       }
       if (url.pathname === "/api/auth/provision" && request.method === "POST") {
