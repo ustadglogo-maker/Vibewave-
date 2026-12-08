@@ -585,7 +585,7 @@ test("admin moderation queue requires MFA level 2 and a D1 admin role", async ()
     }), env);
     assert.equal(response.status, 200);
     const body = await response.json();
-    assert.deepEqual(body.totals, { comments: 0, videos: 0, reports: 0, ads: 0, other_approvals: 0 });
+    assert.deepEqual(body.totals, { comments: 0, videos: 0, reports: 0, ads: 0, other_approvals: 0, ai_decisions: 0 });
     assert.ok(Array.isArray(body.comments));
     assert.ok(Array.isArray(body.videos));
     assert.ok(Array.isArray(body.reports));
