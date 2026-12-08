@@ -339,7 +339,7 @@ function ProfilePage(){
        supabase.from('saved_videos').select('video_id,videos(id,title,caption,media_url,media_type,moderation_status,thumbnail_url)').eq('user_id',sessionUser.id).order('created_at',{ascending:false}).limit(60),
        supabase.from('likes').select('video_id,videos(id,title,caption,media_url,media_type,moderation_status,thumbnail_url)').eq('user_id',sessionUser.id).order('created_at',{ascending:false}).limit(60)
       ]);
-      if(active)setProfileStats({followers:followers.count||0,following:following.count||0,likes:likes.count||0});
+      if(active&&!cloudflareProfile)setProfileStats({followers:followers.count||0,following:following.count||0,likes:likes.count||0});
       if(active&&saved.data){const savedRows=await Promise.all(saved.data.map(async row=>{const v=row.videos;if(!v)return null;const {data:signed}= (v.media_url||'').startsWith('http')?{data:null}:await supabase.storage.from('vibewave-videos').createSignedUrl(v.media_url,1800);return {...v,preview_url:signed?.signedUrl||((v.media_url||'').startsWith('http')?v.media_url:'')}}));setSavedVideos(savedRows.filter(Boolean))}
       if(active&&liked.data){const likedRows=await Promise.all(liked.data.map(async row=>{const v=row.videos;if(!v)return null;const {data:signed}= (v.media_url||'').startsWith('http')?{data:null}:await supabase.storage.from('vibewave-videos').createSignedUrl(v.media_url,1800);return {...v,preview_url:signed?.signedUrl||((v.media_url||'').startsWith('http')?v.media_url:'')}}));setLikedVideos(likedRows.filter(Boolean))}
       if(active)setVideoLoading(false)
