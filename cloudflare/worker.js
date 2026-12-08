@@ -1253,6 +1253,75 @@ export default {
         const result = await abortMultipartMediaUpload(env, user, multipartAbortMatch[1]);
         return json(result, result.status || 200, origin);
       }
+      if (url.pathname === "/api/me/profile" && request.method === "GET") {
+        const user = await authenticatedUser(request, env);
+        if (!user) return json({ error: "Sign in to view your profile." }, 401, origin);
+        const profile = await env.DB.prepare(`
+          SELECT id, email, username, full_name, city, bio, avatar_url, cover_url,
+                 website_url, app_url, is_verified, created_at, account_status
+          FROM users WHERE id = ? LIMIT 1
+        `).bind(user.id).first();
+        if (!profile || profile.account_status !== "active") return json({ error: "Active account required." }, 403, origin);
+        const counts = await env.DB.prepare(`
+          SELECT
+            (SELECT COUNT(*) FROM follows WHERE followed_id = ?) AS followers,
+            (SELECT COUNT(*) FROM follows WHERE follower_id = ?) AS following,
+            (SELECT COUNT(*) FROM likes l JOIN videos v ON v.id = l.video_id WHERE v.user_id = ?) AS likes
+        `).bind(user.id, user.id, user.id).first();
+        return json({ profile: {
+          id: profile.id, email: profile.email, username: profile.username,
+          full_name: profile.full_name, city: profile.city, bio: profile.bio,
+          avatar_url: profile.avatar_url, cover_url: profile.cover_url,
+          website_url: profile.website_url || null, app_url: profile.app_url || null,
+          is_verified: Boolean(profile.is_verified), created_at: profile.created_at,
+          followers: Number(counts?.followers || 0), following: Number(counts?.following || 0),
+          likes: Number(counts?.likes || 0), presence_visibility: "everyone"
+        } }, 200, origin);
+      }
+      if (url.pathname === "/api/me/profile" && request.method === "PATCH") {
+        if (!isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required." }, 403, origin);
+        const user = await authenticatedUser(request, env);
+        if (!user) return json({ error: "Sign in to update your profile." }, 401, origin);
+        let input;
+        try {
+          const raw = await request.text();
+          if (raw.length > 8192) return json({ error: "Request is too large." }, 413, origin);
+          input = JSON.parse(raw || "{}");
+        } catch { return json({ error: "Invalid JSON request." }, 400, origin); }
+        const allowed = ["username", "full_name", "city", "bio", "avatar_url", "cover_url", "website_url", "app_url"];
+        const values = {};
+        for (const key of allowed) if (Object.hasOwn(input, key)) values[key] = input[key];
+        if (!Object.keys(values).length) return json({ error: "No profile fields were provided." }, 400, origin);
+        if (Object.hasOwn(values, "username")) {
+          if (typeof values.username !== "string" || !/^[a-z0-9_]{3,24}$/i.test(values.username.trim())) return json({ error: "Username must be 3–24 letters, numbers or underscores." }, 400, origin);
+          values.username = values.username.trim().toLowerCase();
+          const taken = await env.DB.prepare("SELECT id FROM users WHERE username = ? COLLATE NOCASE AND id <> ? LIMIT 1").bind(values.username, user.id).first();
+          if (taken) return json({ error: "That username is already in use." }, 409, origin);
+        }
+        for (const [key, max] of [["full_name",80],["city",80],["bio",300]]) {
+          if (Object.hasOwn(values,key)) {
+            if (typeof values[key] !== "string" || values[key].length > max) return json({ error: "Check your " + key.replace("_"," ") + " field." }, 400, origin);
+            values[key] = values[key].trim();
+          }
+        }
+        for (const key of ["avatar_url","cover_url","website_url","app_url"]) {
+          if (Object.hasOwn(values,key)) {
+            const value = values[key] === null ? "" : values[key];
+            if (typeof value !== "string" || value.length > 2048) return json({ error: "Profile links must be valid HTTP or HTTPS URLs." }, 400, origin);
+            if (value) {
+              try { const parsed = new URL(value); if (!["http:","https:"].includes(parsed.protocol)) throw new Error("invalid protocol"); }
+              catch { return json({ error: "Profile links must be valid HTTP or HTTPS URLs." }, 400, origin); }
+              values[key] = value;
+            } else values[key] = null;
+          }
+        }
+        const setClause = Object.keys(values).map(key => key + " = ?").join(", ");
+        const params = [...Object.values(values), user.id];
+        await env.DB.prepare("UPDATE users SET " + setClause + ", updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ? AND account_status = 'active'").bind(...params).run();
+        const profile = await env.DB.prepare("SELECT id, email, username, full_name, city, bio, avatar_url, cover_url, website_url, app_url, is_verified, created_at FROM users WHERE id = ? AND account_status = 'active' LIMIT 1").bind(user.id).first();
+        if (!profile) return json({ error: "Profile could not be updated." }, 409, origin);
+        return json({ profile: { ...profile, is_verified: Boolean(profile.is_verified) } }, 200, origin);
+      }
       if (url.pathname === "/api/me/media" && request.method === "GET") {
         const user = await authenticatedUser(request, env);
         if (!user) return json({ error: "Sign in to view your files." }, 401, origin);
