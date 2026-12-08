@@ -494,6 +494,48 @@ test("Cloudflare follow endpoint rejects self-follow before writing", async () =
   assert.match((await response.json()).error, /cannot follow yourself/i);
 });
 
+test("Cloudflare follow marks a missing D1 creator as not migrated without writing", async () => {
+  const { env } = makeEnv();
+  const writes = [];
+  env.DB.prepare = (sql) => ({
+    bind: (...params) => ({
+      first: async () => {
+        if (sql.includes("FROM auth_sessions")) return { id: "viewer-1", username: "viewer", account_status: "active", mfa_level: 1 };
+        if (sql.includes("SELECT id FROM users WHERE id = ? AND account_status")) return { id: "viewer-1" };
+        if (sql.includes("SELECT id, account_status FROM users")) return null;
+        return null;
+      },
+      run: async () => { writes.push({ sql, params }); return { success: true }; },
+    }),
+  });
+  const response = await worker.fetch(new Request("https://api.test/api/users/creator-2/follow", {
+    method: "POST", headers: { Cookie: "vw_session=abcdefghijklmnopqrstuvwxyz1234567890ABCDEFG" },
+  }), env);
+  assert.equal(response.status, 409);
+  assert.match((await response.json()).error, /not migrated/i);
+  assert.equal(writes.length, 0);
+});
+
+test("Cloudflare save marks a missing D1 video as not migrated", async () => {
+  const { env } = makeEnv();
+  env.DB.prepare = (sql) => ({
+    bind: () => ({
+      first: async () => {
+        if (sql.includes("FROM auth_sessions")) return { id: "viewer-1", username: "viewer", account_status: "active", mfa_level: 1 };
+        if (sql.includes("SELECT id FROM users WHERE id = ? AND account_status")) return { id: "viewer-1" };
+        if (sql.includes("SELECT id, moderation_status, shadow_hidden FROM videos")) return null;
+        return null;
+      },
+      run: async () => ({ success: true }),
+    }),
+  });
+  const response = await worker.fetch(new Request("https://api.test/api/videos/video-legacy/save", {
+    method: "POST", headers: { Cookie: "vw_session=abcdefghijklmnopqrstuvwxyz1234567890ABCDEFG" },
+  }), env);
+  assert.equal(response.status, 409);
+  assert.match((await response.json()).error, /not migrated/i);
+});
+
 test("Cloudflare social-state endpoint requires authentication", async () => {
   const { env } = makeEnv();
   const response = await worker.fetch(new Request("https://api.test/api/me/social-state?video_ids=video-1"), env);
