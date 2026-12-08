@@ -1640,7 +1640,7 @@ export default {
       return json({ error: "Not found" }, 404, origin);
     } catch (error) {
       console.error("VibeWave Worker request failed:", error?.name || "Error", error?.message || "Unknown error");
-      return json({ error: "Request failed", request_id: crypto.randomUUID() }, 500, origin);
+      return json({ error: "Request failed", request_id: crypto.randomUUID(), ...(env.APP_ENV === "test" ? { debug: String(error?.message || error || "Unknown error") } : {}) }, 500, origin);
     }
   },
 };
