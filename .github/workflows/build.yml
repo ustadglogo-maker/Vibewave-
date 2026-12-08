@@ -38,6 +38,9 @@ jobs:
       - run: npm run test:worker
       - run: npm run test:schema-coverage
       - run: npm run test:migrations
+      - name: Apply verified D1 migrations to the staging database
+        if: ${{ github.ref == 'refs/heads/cloudflare-migration' && env.CLOUDFLARE_API_TOKEN != '' }}
+        run: npx --yes wrangler@4 d1 migrations apply vibewave-staging --remote --env staging
       - name: Deploy Cloudflare API staging Worker
         if: ${{ github.ref == 'refs/heads/cloudflare-migration' && env.CLOUDFLARE_API_TOKEN != '' }}
         run: npx --yes wrangler@4 deploy --env staging
