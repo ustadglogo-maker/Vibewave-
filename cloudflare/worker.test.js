@@ -1006,6 +1006,7 @@ test("verified Firebase account can create a least-privilege D1 profile", async 
     const url = String(input);
     if (url.includes("securetoken@system.gserviceaccount.com")) return new Response(JSON.stringify({ keys: [jwk] }), { status: 200 });
     if (url.includes("/rest/v1/rpc/vw_lookup_firebase_profile")) return new Response("null", { status: 200 });
+    if (url.includes("/rest/v1/rpc/vw_check_firebase_username")) return new Response("true", { status: 200 });
     return new Response("unexpected URL", { status: 404 });
   };
   let created = null;
@@ -1084,6 +1085,7 @@ test("Firebase provisioning preserves an existing Supabase UUID and profile deta
     const url = String(input);
     if (url.includes("securetoken@system.gserviceaccount.com")) return new Response(JSON.stringify({ keys: [jwk] }), { status: 200 });
     if (url.includes("/rest/v1/rpc/vw_lookup_firebase_profile")) return new Response(JSON.stringify(legacyProfile), { status: 200 });
+    if (url.includes("/rest/v1/rpc/vw_check_firebase_username")) return new Response("true", { status: 200 });
     return new Response("unexpected URL", { status: 404 });
   };
   let created = null;
@@ -1171,6 +1173,7 @@ test("Firebase profile provisioning links a verified legacy D1 email without dup
     const url = String(input);
     if (url.includes("securetoken@system.gserviceaccount.com")) return new Response(JSON.stringify({ keys: [jwk] }), { status: 200 });
     if (url.includes("/rest/v1/rpc/vw_lookup_firebase_profile")) return new Response("null", { status: 200 });
+    if (url.includes("/rest/v1/rpc/vw_check_firebase_username")) return new Response("true", { status: 200 });
     return new Response("unexpected URL", { status: 404 });
   };
   const existing = { id: "existing-d1-user", email: "legacy@example.test", username: "legacy_user", full_name: "Legacy User", account_status: "active", firebase_uid: null };
