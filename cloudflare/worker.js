@@ -1638,7 +1638,8 @@ export default {
       }
       if (url.pathname.startsWith("/api/")) return json({ error: "API route is not available yet." }, 501, origin);
       return json({ error: "Not found" }, 404, origin);
-    } catch {
+    } catch (error) {
+      console.error("VibeWave Worker request failed:", error?.name || "Error", error?.message || "Unknown error");
       return json({ error: "Request failed", request_id: crypto.randomUUID() }, 500, origin);
     }
   },
