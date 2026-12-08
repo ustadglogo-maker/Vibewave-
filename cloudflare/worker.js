@@ -732,6 +732,7 @@ export default {
         return json(result, result.status || 200, origin);
       }
       if (url.pathname === "/api/admin/moderation/queue" && request.method === "GET") {
+        if (origin && !isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required" }, 403, origin);
         const user = await authenticatedUser(request, env);
         if (!user) return json({ error: "Authentication required" }, 401, origin);
         if (!await requireAdmin(env, user)) return json({ error: "Administrator role and MFA are required" }, 403, origin);
