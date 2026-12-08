@@ -2,7 +2,7 @@ name: VibeWave build
 on:
   workflow_dispatch:
   push:
-    branches: [main, cloudflare-migration]
+    branches: [main, cloudflare-migration, firebase-auth-migration-staging]
   pull_request:
     branches: [main]
 
@@ -39,7 +39,7 @@ jobs:
       - run: npm run test:schema-coverage
       - run: npm run test:migrations
       - name: Apply verified D1 migrations to the staging database
-        if: ${{ github.ref == 'refs/heads/cloudflare-migration' && env.CLOUDFLARE_API_TOKEN != '' }}
+        if: ${{ github.ref == 'refs/heads/firebase-auth-migration-staging' && env.CLOUDFLARE_API_TOKEN != '' }}
         run: npx --yes wrangler@4 d1 migrations apply vibewave-staging --remote --env staging
       - name: Deploy Cloudflare API staging Worker
         if: ${{ github.ref == 'refs/heads/cloudflare-migration' && env.CLOUDFLARE_API_TOKEN != '' }}
@@ -49,7 +49,7 @@ jobs:
         run: npm run test:staging
       - name: Deploy Cloudflare Pages staging preview
         if: ${{ github.ref == 'refs/heads/cloudflare-migration' && env.CLOUDFLARE_API_TOKEN != '' }}
-        run: npx --yes wrangler@4 pages deploy dist --project-name=vibewave-staging --branch=cloudflare-migration
+        run: npx --yes wrangler@4 pages deploy dist --project-name=vibewave-staging --branch=firebase-auth-migration-staging
       - name: Explain skipped staging deployment
         if: ${{ github.ref == 'refs/heads/cloudflare-migration' && env.CLOUDFLARE_API_TOKEN == '' }}
         run: echo 'Build and tests passed; add CLOUDFLARE_API_TOKEN to enable staging deployments.'
