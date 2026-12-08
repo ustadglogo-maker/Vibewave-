@@ -764,7 +764,7 @@ const MULTIPART_MIN_PART_BYTES = 5 * 1024 * 1024;
 const MULTIPART_MAX_FILE_BYTES = 1024 * 1024 * 1024;
 
 function supportedMediaType(contentType) {
-  return /^(image\/(jpeg|png|webp|gif|avif)|video\/(mp4|webm|quicktime)|audio\/(mpeg|mp4|wav|ogg|webm|aac)|application\/(pdf|zip|vnd\.openxmlformats-officedocument\.[a-zA-Z0-9.-]+))$/.test(contentType);
+  return /^(image\/(jpeg|png|webp|gif|avif)|video\/(mp4|webm|quicktime)|audio\/(mpeg|mp4|wav|ogg|webm|aac)|text\/(plain|csv|markdown)|application\/(pdf|zip|json|rtf|msword|vnd\.ms-excel|vnd\.ms-powerpoint|epub\+zip|vnd\.openxmlformats-officedocument\.[a-zA-Z0-9.-]+))$/.test(contentType);
 }
 
 async function startMultipartMediaUpload(env, user, input) {
@@ -851,7 +851,7 @@ async function abortMultipartMediaUpload(env, user, sessionId) {
 async function uploadMediaAsset(env, user, request, url) {
   if (!user || user.account_status !== "active") return { error: "An active account is required", status: 403 };
   const contentType = (request.headers.get("Content-Type") || "application/octet-stream").split(";")[0].trim().toLowerCase();
-  const allowed = /^(image\/(jpeg|png|webp|gif|avif)|video\/(mp4|webm|quicktime)|audio\/(mpeg|mp4|wav|ogg|webm|aac)|application\/(pdf|zip|vnd.openxmlformats-officedocument\.[a-zA-Z0-9.-]+))$/;
+  const allowed = /^(image\/(jpeg|png|webp|gif|avif)|video\/(mp4|webm|quicktime)|audio\/(mpeg|mp4|wav|ogg|webm|aac)|text\/(plain|csv|markdown)|application\/(pdf|zip|json|rtf|msword|vnd.ms-excel|vnd.ms-powerpoint|epub\+zip|vnd.openxmlformats-officedocument\.[a-zA-Z0-9.-]+))$/;
   if (!allowed.test(contentType)) return { error: "This file type is not supported.", status: 415 };
   const length = Number(request.headers.get("Content-Length") || 0);
   const maxBytes = 90 * 1024 * 1024;
