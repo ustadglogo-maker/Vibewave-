@@ -471,7 +471,7 @@ test("public media requires the video creator account to be active", async () =>
 });
 
 
-test("Cloudflare comment creation publishes immediately when AI screening passes", async () => {
+test("Cloudflare comment creation publishes immediately while AI screening runs in background", async () => {
   const { env } = makeEnv();
   env.OPENAI_API_KEY = "test-ai-key";
   const originalFetch = globalThis.fetch;
@@ -509,18 +509,16 @@ test("Cloudflare comment creation publishes immediately when AI screening passes
     assert.equal(body.comment.ai_moderation_status, "passed");
     assert.equal(body.comment.moderation_status, "approved");
     assert.equal(body.published, true);
-    assert.equal(body.warning, null);
     const insert = writes.find(entry => entry.sql.includes("INSERT INTO comments"));
     assert.ok(insert);
     assert.ok(insert.sql.includes("ai_moderation_status"));
     assert.equal(insert.params[4], "approved");
-    assert.equal(insert.params[6], "passed");
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-test("Cloudflare comment creation fails closed when AI moderation is unavailable", async () => {
+test("Cloudflare comment creation stays public when AI moderation is unavailable", async () => {
   const { env } = makeEnv();
   const writes = [];
   env.DB.prepare = (sql) => ({
@@ -546,13 +544,11 @@ test("Cloudflare comment creation fails closed when AI moderation is unavailable
   assert.equal(response.status, 201);
   const body = await response.json();
   assert.equal(body.comment.ai_moderation_status, "unavailable");
-  assert.equal(body.comment.moderation_status, "pending");
-  assert.equal(body.published, false);
-  assert.equal(body.warning.code, "AI_SCREENING_UNAVAILABLE");
-  assert.match(body.warning.reason, /not been published/);
+  assert.equal(body.comment.moderation_status, "approved");
+  assert.equal(body.published, true);
+  
   const insert = writes.find(entry => entry.sql.includes("INSERT INTO comments"));
-  assert.equal(insert.params[4], "pending");
-  assert.equal(insert.params[6], "unavailable");
+  assert.equal(insert.params[4], "approved");
 });
 
 test("admin moderation queue requires MFA level 2 and a D1 admin role", async () => {
@@ -585,7 +581,7 @@ test("admin moderation queue requires MFA level 2 and a D1 admin role", async ()
     }), env);
     assert.equal(response.status, 200);
     const body = await response.json();
-    assert.deepEqual(body.totals, { comments: 0, videos: 0, reports: 0, ads: 0, other_approvals: 0, ai_decisions: 0 });
+    assert.deepEqual(body.totals, { comments: 0, videos: 0, reports: 0, ads: 0, other_approvals: 0, ai_decisions: 0, ai_alerts: 0 });
     assert.ok(Array.isArray(body.comments));
     assert.ok(Array.isArray(body.videos));
     assert.ok(Array.isArray(body.reports));
