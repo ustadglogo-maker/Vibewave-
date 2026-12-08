@@ -19,7 +19,7 @@ function makeEnv({ rows = [] } = {}) {
       };
     },
   };
-  return { env: { DB, APP_ENV: "test", MEDIA: { get: async () => null, list: async () => ({ objects: [] }) } }, calls };
+  return { env: { DB, APP_ENV: "test", MEDIA: { get: async () => null, head: async () => ({ size: 10, httpMetadata: { contentType: "video/mp4" } }), list: async () => ({ objects: [] }) } }, calls };
 }
 
 test("integration readiness reports configured services without exposing secret values", async () => {
@@ -528,6 +528,39 @@ test("media responses allow the exact Cloudflare Pages deployment preview origin
   const response = await worker.fetch(new Request("https://api.test/media/clips/a.mp4", { headers: { Origin: origin } }), env);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("access-control-allow-origin"), origin);
+});
+
+
+test("R2 media upload and publish endpoints require an authenticated session", async () => {
+  const { env } = makeEnv();
+  const origin = "https://cloudflare-migration.vibewave-staging.pages.dev";
+  const upload = await worker.fetch(new Request("https://api.test/api/media/upload?filename=photo.jpg", {
+    method: "POST", headers: { Origin: origin, "Content-Type": "image/jpeg", "Content-Length": "4" }, body: "test",
+  }), env);
+  assert.equal(upload.status, 401);
+  const publish = await worker.fetch(new Request("https://api.test/api/media/publish", {
+    method: "POST", headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({ media_asset_id: "11111111-1111-4111-8111-111111111111" }),
+  }), env);
+  assert.equal(publish.status, 401);
+});
+
+test("public R2 media supports HTTP byte-range requests for video seeking", async () => {
+  const { env } = makeEnv();
+  env.MEDIA.head = async () => ({ size: 10, httpMetadata: { contentType: "video/mp4" } });
+  env.MEDIA.get = async (_key, options) => {
+    const bytes = new TextEncoder().encode("0123456789");
+    const start = options?.range?.offset ?? 0;
+    const length = options?.range?.length ?? bytes.length;
+    return { body: new Response(bytes.slice(start, start + length)).body, httpMetadata: { contentType: "video/mp4" } };
+  };
+  const response = await worker.fetch(new Request("https://api.test/media/clips/a.mp4", {
+    headers: { Range: "bytes=2-5", Origin: "https://cloudflare-migration.vibewave-staging.pages.dev" },
+  }), env);
+  assert.equal(response.status, 206);
+  assert.equal(response.headers.get("content-range"), "bytes 2-5/10");
+  assert.equal(response.headers.get("accept-ranges"), "bytes");
+  assert.equal(await response.text(), "2345");
 });
 
 test("public settings expose only the documented public allowlist", async () => {
