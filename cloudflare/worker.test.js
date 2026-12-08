@@ -1061,3 +1061,114 @@ test("Firebase profile provisioning links a verified legacy D1 email without dup
     globalThis.fetch = originalFetch;
   }
 });
+
+
+function mockProfileDatabase(env) {
+  const user = {
+    id: "profile-user-id", email: "profile@example.test", username: "profile_user",
+    full_name: "Profile User", city: "Lagos", bio: "A creator",
+    avatar_url: null, cover_url: null, website_url: null, app_url: null,
+    is_verified: 1, created_at: "2026-12-08T00:00:00.000Z",
+    account_status: "active", firebase_uid: null,
+  };
+  env.DB.prepare = sql => ({
+    bind: (...params) => ({
+      first: async () => {
+        if (sql.includes("WHERE email = ?")) return { id: user.id, username: user.username, full_name: user.full_name, account_status: user.account_status };
+        if (sql.includes("WHERE id = ? AND firebase_uid = ?")) return user.firebase_uid === params[1] ? { id: user.id, username: user.username, full_name: user.full_name, account_status: user.account_status } : null;
+        if (sql.includes("SELECT id, email, username, full_name, city")) return { ...user };
+        if (sql.includes("SELECT id FROM users WHERE username = ?")) return null;
+        if (sql.includes("SELECT") && sql.includes("AS followers")) return { followers: 12, following: 7, likes: 34 };
+        return null;
+      },
+      run: async () => {
+        if (sql.includes("UPDATE users SET firebase_uid = COALESCE")) user.firebase_uid = params[0];
+        if (sql.startsWith("UPDATE users SET") && !sql.includes("firebase_uid = COALESCE")) {
+          const assignments = sql.slice("UPDATE users SET ".length).split(", updated_at")[0].split(", ");
+          assignments.forEach((assignment, index) => {
+            const key = assignment.split(" = ")[0];
+            user[key] = params[index];
+          });
+        }
+        return { success: true, meta: { changes: 1 } };
+      },
+      all: async () => ({ results: [] }),
+    }),
+  });
+  return user;
+}
+
+test("authenticated creator profile endpoint returns only the signed-in user's D1 profile", async () => {
+  const { env } = makeEnv();
+  env.FIREBASE_PROJECT_ID = "vibewave-test";
+  const { token, jwk } = await makeVerifiedFirebaseTestToken({ email: "profile@example.test", uid: "firebase-profile-user", kid: "firebase-profile-read" });
+  const user = mockProfileDatabase(env);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ keys: [jwk] }), { status: 200 });
+  try {
+    const response = await worker.fetch(new Request("https://api.test/api/me/profile", {
+      headers: { Authorization: "Bearer " + token },
+    }), env);
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.profile.id, "profile-user-id");
+    assert.equal(body.profile.username, "profile_user");
+    assert.equal(body.profile.followers, 12);
+    assert.equal(body.profile.likes, 34);
+    assert.equal(user.firebase_uid, "firebase-profile-user");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("authenticated creator profile endpoint validates and persists safe profile edits", async () => {
+  const { env } = makeEnv();
+  env.FIREBASE_PROJECT_ID = "vibewave-test";
+  const { token, jwk } = await makeVerifiedFirebaseTestToken({ email: "profile@example.test", uid: "firebase-profile-user", kid: "firebase-profile-edit" });
+  const user = mockProfileDatabase(env);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ keys: [jwk] }), { status: 200 });
+  try {
+    const response = await worker.fetch(new Request("https://api.test/api/me/profile", {
+      method: "PATCH",
+      headers: {
+        Origin: "https://cloudflare-migration.vibewave-staging.pages.dev",
+        Authorization: "Bearer " + token,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ username: "updated_creator", bio: "Updated creator bio", website_url: "https://creator.example.test" }),
+    }), env);
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.profile.username, "updated_creator");
+    assert.equal(body.profile.bio, "Updated creator bio");
+    assert.equal(body.profile.website_url, "https://creator.example.test");
+    assert.equal(user.username, "updated_creator");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("creator profile endpoint rejects unsafe profile URLs without writing", async () => {
+  const { env } = makeEnv();
+  env.FIREBASE_PROJECT_ID = "vibewave-test";
+  const { token, jwk } = await makeVerifiedFirebaseTestToken({ email: "profile@example.test", uid: "firebase-profile-user", kid: "firebase-profile-unsafe-url" });
+  const user = mockProfileDatabase(env);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ keys: [jwk] }), { status: 200 });
+  try {
+    const response = await worker.fetch(new Request("https://api.test/api/me/profile", {
+      method: "PATCH",
+      headers: {
+        Origin: "https://cloudflare-migration.vibewave-staging.pages.dev",
+        Authorization: "Bearer " + token,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ website_url: "javascript:alert(1)" }),
+    }), env);
+    assert.equal(response.status, 400);
+    assert.equal(user.website_url, null);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
