@@ -189,7 +189,7 @@ begin
     select p.oid, pg_get_functiondef(p.oid) as definition
     from pg_proc p
     join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname = 'public'
+    where n.nspname in ('public', 'private')
       and p.prokind = 'f'
       and pg_get_functiondef(p.oid) like '%auth.uid()%'
   loop
@@ -253,19 +253,85 @@ create policy "VibeWave users read own videos"
   to authenticated
   using (user_id = (select public.vw_current_user_id()));
 
+-- Storage object ownership paths continue to use the stable VibeWave UUID,
+-- not the non-UUID Firebase subject. Admin reads still require verified TOTP.
+drop policy if exists "Users delete own VibeWave videos" on storage.objects;
+create policy "Users delete own VibeWave videos"
+  on storage.objects
+  for delete
+  to authenticated
+  using (
+    bucket_id = 'vibewave-videos'
+    and (storage.foldername(name))[1] = (select public.vw_current_user_id())::text
+  );
+
+drop policy if exists "Users read own VibeWave videos" on storage.objects;
+create policy "Users read own VibeWave videos"
+  on storage.objects
+  for select
+  to authenticated
+  using (
+    bucket_id = 'vibewave-videos'
+    and (
+      (storage.foldername(name))[1] = (select public.vw_current_user_id())::text
+      or (
+        (auth.jwt()->'app_metadata'->>'role') = 'admin'
+        and auth.jwt()->>'aal' = 'aal2'
+      )
+    )
+  );
+
+drop policy if exists "Users upload own VibeWave videos" on storage.objects;
+create policy "Users upload own VibeWave videos"
+  on storage.objects
+  for insert
+  to authenticated
+  with check (
+    bucket_id = 'vibewave-videos'
+    and (storage.foldername(name))[1] = (select public.vw_current_user_id())::text
+  );
+
+drop policy if exists "VibeWave users upload own media" on storage.objects;
+create policy "VibeWave users upload own media"
+  on storage.objects
+  for insert
+  to authenticated
+  with check (
+    bucket_id = 'vibewave-media'
+    and (storage.foldername(name))[1] = (select public.vw_current_user_id())::text
+    and exists (
+      select 1 from public.users u
+      where u.id = (select public.vw_current_user_id())
+        and u.account_status = 'active'
+    )
+    and exists (
+      select 1 from public.platform_feature_flags f
+      where f.feature_key = 'media_uploads_enabled'
+        and f.enabled
+        and f.country_codes @> array['*']::text[]
+        and (f.starts_at is null or f.starts_at <= now())
+        and (f.ends_at is null or f.ends_at > now())
+    )
+  );
+
 -- Restrict authenticated access on these RLS tables to the one configured
 -- Firebase project. Anonymous public read paths remain governed by their policies.
 do $issuer_policies$
 declare
   table_name text;
 begin
-  foreach table_name in array array['users', 'saved_videos', 'videos', 'radio_stations']
+  foreach table_name in array array['users', 'saved_videos', 'videos', 'radio_stations', 'storage.objects']
   loop
-    execute format('drop policy if exists %I on public.%I', 'VibeWave Firebase issuer only', table_name);
-    execute format(
-      'create policy %I on public.%I as restrictive for all to authenticated using (public.vw_is_vibewave_firebase_jwt()) with check (public.vw_is_vibewave_firebase_jwt())',
-      'VibeWave Firebase issuer only', table_name
-    );
+    if table_name = 'storage.objects' then
+      execute 'drop policy if exists "VibeWave Firebase issuer only" on storage.objects';
+      execute 'create policy "VibeWave Firebase issuer only" on storage.objects as restrictive for all to authenticated using (public.vw_is_vibewave_firebase_jwt()) with check (public.vw_is_vibewave_firebase_jwt())';
+    else
+      execute format('drop policy if exists %I on public.%I', 'VibeWave Firebase issuer only', table_name);
+      execute format(
+        'create policy %I on public.%I as restrictive for all to authenticated using (public.vw_is_vibewave_firebase_jwt()) with check (public.vw_is_vibewave_firebase_jwt())',
+        'VibeWave Firebase issuer only', table_name
+      );
+    end if;
   end loop;
 end;
 $issuer_policies$;
