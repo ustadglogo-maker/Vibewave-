@@ -447,6 +447,200 @@ async function requireAdmin(env, user) {
   return Boolean(admin);
 }
 
+
+async function writeAdminAudit(env, admin, action, targetType, targetId, reason, metadata = {}) {
+  await env.DB.prepare(`
+    INSERT INTO admin_action_audit (id, actor_id, action, target_type, target_id, reason, metadata, actor_type)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 'admin')
+  `).bind(crypto.randomUUID(), admin.id, action, targetType, String(targetId || ""), String(reason || ""), JSON.stringify(metadata)).run();
+}
+
+async function adminDashboard(env) {
+  const row = await env.DB.prepare(`
+    SELECT
+      (SELECT COUNT(*) FROM users) AS total_users,
+      (SELECT COUNT(*) FROM users WHERE account_status = 'active') AS active_users,
+      (SELECT COUNT(*) FROM users WHERE account_status = 'banned') AS banned_users,
+      (SELECT COUNT(*) FROM users WHERE account_status = 'suspended') AS suspended_users,
+      (SELECT COUNT(*) FROM users WHERE is_verified = 1) AS verified_users,
+      (SELECT COUNT(*) FROM videos) AS videos,
+      (SELECT COUNT(*) FROM videos WHERE moderation_status = 'pending') AS pending_videos,
+      (SELECT COUNT(*) FROM lives WHERE status = 'live') AS live_now,
+      (SELECT COUNT(*) FROM reports WHERE status IN ('open','reviewing')) AS open_reports,
+      (SELECT COUNT(*) FROM withdrawals WHERE status = 'pending') AS pending_withdrawals,
+      (SELECT COUNT(*) FROM subscriptions WHERE status = 'active') AS subscribers,
+      (SELECT COALESCE(SUM(amount_minor),0) FROM wallet_transactions WHERE status IN ('completed','succeeded') AND kind IN ('funding','deposit')) AS wallet_funded_minor
+  `).first();
+  return { ...row, wallet_funded: Number(row?.wallet_funded_minor || 0) / 100, wallet_currency: "NGN", updated_at: new Date().toISOString() };
+}
+
+async function adminListUsers(env, url) {
+  const search = (url.searchParams.get("search") || "").trim().slice(0, 100);
+  const status = (url.searchParams.get("status") || "All").trim();
+  const limit = boundedLimit(url.searchParams.get("limit"), 100, 250);
+  const allowedStatus = ["All", "active", "banned", "suspended", "deleted"];
+  if (!allowedStatus.includes(status)) return { error: "Invalid account status filter.", status: 400 };
+  const result = await env.DB.prepare(`
+    SELECT u.id, COALESCE(u.full_name,u.username,'VibeWave user') AS name,
+      u.username,u.email,u.country,u.avatar_url,u.created_at,u.account_status AS status,
+      u.is_verified AS verified,u.monetization_enabled,u.wallet_frozen,
+      (SELECT COUNT(*) FROM follows f WHERE f.followed_id=u.id) AS followers,
+      (SELECT COUNT(*) FROM strikes s WHERE s.user_id=u.id) AS strikes
+    FROM users u
+    WHERE (? = '' OR lower(COALESCE(u.full_name,'')) LIKE '%'||lower(?)||'%'
+      OR lower(COALESCE(u.username,'')) LIKE '%'||lower(?)||'%'
+      OR lower(u.email) LIKE '%'||lower(?)||'%')
+      AND (? = 'All' OR u.account_status = ?)
+    ORDER BY u.created_at DESC LIMIT ?
+  `).bind(search, search, search, search, status, status, limit).all();
+  return { users: result.results || [] };
+}
+
+async function adminUserAction(env, admin, targetId, input) {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(targetId) || targetId === admin.id) return { error: "Invalid user target.", status: 400 };
+  const action = String(input?.action || "");
+  const reason = typeof input?.reason === "string" ? input.reason.trim() : "";
+  const allowed = ["ban","suspend","unban","remove","verify","unverify","enable_monetization","disable_monetization","freeze_wallet","unfreeze_wallet"];
+  if (!allowed.includes(action)) return { error: "Unsupported administrator action.", status: 400 };
+  if (reason.length < 5 || reason.length > 1000) return { error: "A reason of 5–1,000 characters is required.", status: 400 };
+  const target = await env.DB.prepare("SELECT id FROM users WHERE id = ? LIMIT 1").bind(targetId).first();
+  if (!target) return { error: "User not found.", status: 404 };
+  const status = action === "ban" ? "banned" : action === "suspend" ? "suspended" : action === "unban" ? "active" : action === "remove" ? "deleted" : null;
+  const verified = action === "verify" ? 1 : action === "unverify" ? 0 : null;
+  const monetization = action === "enable_monetization" ? 1 : action === "disable_monetization" ? 0 : null;
+  const frozen = action === "freeze_wallet" ? 1 : action === "unfreeze_wallet" ? 0 : null;
+  await env.DB.prepare(`
+    UPDATE users SET
+      account_status = COALESCE(?, account_status),
+      is_verified = COALESCE(?, is_verified),
+      monetization_enabled = COALESCE(?, monetization_enabled),
+      wallet_frozen = COALESCE(?, wallet_frozen),
+      updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+    WHERE id = ?
+  `).bind(status, verified, monetization, frozen, targetId).run();
+  await writeAdminAudit(env, admin, action, "user", targetId, reason, { source: "cloudflare_admin_panel", soft_removal: action === "remove" });
+  return { success: true, user_id: targetId, action, soft_removal: action === "remove" };
+}
+
+async function adminListFeatureFlags(env) {
+  const result = await env.DB.prepare("SELECT feature_key, enabled, country_codes, starts_at, ends_at, updated_at FROM platform_feature_flags ORDER BY feature_key").all();
+  return { flags: (result.results || []).map(row => ({ ...row, enabled: Boolean(row.enabled), country_codes: (() => { try { return JSON.parse(row.country_codes || '["*"]'); } catch { return ["*"]; } })() })) };
+}
+
+async function adminSetFeatureFlag(env, admin, featureKey, input) {
+  if (!/^[a-z][a-z0-9_]{1,63}$/.test(featureKey)) return { error: "Invalid feature key.", status: 400 };
+  const reason = typeof input?.reason === "string" ? input.reason.trim() : "";
+  if (reason.length < 5 || reason.length > 1000) return { error: "A reason of 5–1,000 characters is required.", status: 400 };
+  if (typeof input.enabled !== "boolean") return { error: "Feature state must be true or false.", status: 400 };
+  const countries = Array.isArray(input.country_codes) ? [...new Set(input.country_codes.map(x => String(x).trim().toUpperCase()))] : ["*"];
+  if (!countries.length || countries.length > 100 || countries.some(x => x !== "*" && !/^[A-Z]{2}$/.test(x))) return { error: "Country codes must be '*' or two-letter country codes.", status: 400 };
+  const startsAt = input.starts_at ? new Date(input.starts_at) : null;
+  const endsAt = input.ends_at ? new Date(input.ends_at) : null;
+  if ((input.starts_at && !Number.isFinite(startsAt?.getTime())) || (input.ends_at && !Number.isFinite(endsAt?.getTime()))) return { error: "Enter valid feature schedule dates.", status: 400 };
+  if (startsAt && endsAt && endsAt <= startsAt) return { error: "End time must be after start time.", status: 400 };
+  await env.DB.prepare(`
+    INSERT INTO platform_feature_flags (feature_key, enabled, country_codes, starts_at, ends_at, updated_by)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(feature_key) DO UPDATE SET enabled=excluded.enabled, country_codes=excluded.country_codes,
+      starts_at=excluded.starts_at, ends_at=excluded.ends_at, updated_by=excluded.updated_by,
+      updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+  `).bind(featureKey, input.enabled ? 1 : 0, JSON.stringify(countries), startsAt?.toISOString() || null, endsAt?.toISOString() || null, admin.id).run();
+  await writeAdminAudit(env, admin, "feature_flag_updated", "feature_flag", featureKey, reason, { enabled: input.enabled, country_codes: countries });
+  return { success: true, feature_key: featureKey, enabled: input.enabled };
+}
+
+async function adminGetSettings(env) {
+  const result = await env.DB.prepare("SELECT setting_key, setting_value, version, updated_at FROM platform_settings ORDER BY setting_key").all();
+  return { settings: (result.results || []).map(row => {
+    let value = {};
+    try { value = JSON.parse(row.setting_value || "{}"); } catch { value = row.setting_value; }
+    return { setting_key: row.setting_key, setting_value: value, version: Number(row.version || 1), updated_at: row.updated_at };
+  }) };
+}
+
+async function adminSaveSetting(env, admin, key, input) {
+  if (!/^[a-z][a-z0-9_]{1,63}$/.test(key)) return { error: "Invalid setting key.", status: 400 };
+  const reason = typeof input?.reason === "string" ? input.reason.trim() : "";
+  if (reason.length < 5 || reason.length > 1000) return { error: "A reason of 5–1,000 characters is required.", status: 400 };
+  if (!Object.hasOwn(input, "setting_value") || JSON.stringify(input.setting_value).length > 20000) return { error: "Provide a valid setting value under 20 KB.", status: 400 };
+  const current = await env.DB.prepare("SELECT version FROM platform_settings WHERE setting_key = ? LIMIT 1").bind(key).first();
+  let version;
+  if (current) {
+    const expected = Number(input.expected_version);
+    if (!Number.isInteger(expected) || expected !== Number(current.version)) return { error: "This setting changed in another session. Refresh before saving.", status: 409 };
+    const result = await env.DB.prepare(`
+      UPDATE platform_settings SET setting_value = ?, version = version + 1,
+        updated_by = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+      WHERE setting_key = ? AND version = ?
+    `).bind(JSON.stringify(input.setting_value), admin.id, key, expected).run();
+    if (Number(result.meta?.changes ?? result.changes ?? 0) !== 1) return { error: "This setting changed in another session. Refresh before saving.", status: 409 };
+    version = expected + 1;
+  } else {
+    if (input.expected_version !== undefined && Number(input.expected_version) !== 0) return { error: "This setting does not exist. Refresh before saving.", status: 409 };
+    await env.DB.prepare("INSERT INTO platform_settings (setting_key, setting_value, version, updated_by) VALUES (?, ?, 1, ?)").bind(key, JSON.stringify(input.setting_value), admin.id).run();
+    version = 1;
+  }
+  await writeAdminAudit(env, admin, "platform_setting_updated", "platform_setting", key, reason, { version });
+  return { success: true, setting_key: key, version };
+}
+
+async function adminListStations(env) {
+  const result = await env.DB.prepare("SELECT id, name, country, stream_url, tier, is_active FROM radio_stations ORDER BY COALESCE(country,''), name LIMIT 1000").all();
+  return { stations: (result.results || []).map(row => ({ ...row, is_active: Boolean(row.is_active) })) };
+}
+
+async function adminSaveStation(env, admin, input) {
+  const name = typeof input?.name === "string" ? input.name.trim() : "";
+  const stream = typeof input?.stream_url === "string" ? input.stream_url.trim() : "";
+  const country = typeof input?.country === "string" ? input.country.trim().slice(0, 80) : "";
+  const tier = String(input?.tier || "free");
+  const reason = typeof input?.reason === "string" ? input.reason.trim() : "";
+  if (name.length < 2 || name.length > 120) return { error: "Enter a station name between 2 and 120 characters.", status: 400 };
+  try { const parsed = new URL(stream); if (!["http:","https:"].includes(parsed.protocol)) throw new Error(); } catch { return { error: "Enter a valid HTTP or HTTPS stream URL.", status: 400 }; }
+  if (!["free","premium"].includes(tier)) return { error: "Invalid station tier.", status: 400 };
+  if (reason.length < 5 || reason.length > 1000) return { error: "A reason of 5–1,000 characters is required.", status: 400 };
+  const active = input.is_active === true ? 1 : 0;
+  let id = input.station_id ? String(input.station_id) : crypto.randomUUID();
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) return { error: "Invalid station ID.", status: 400 };
+  if (input.station_id) {
+    const result = await env.DB.prepare("UPDATE radio_stations SET name = ?, country = ?, stream_url = ?, tier = ?, is_active = ? WHERE id = ?").bind(name, country || null, stream, tier, active, id).run();
+    if (Number(result.meta?.changes ?? result.changes ?? 0) !== 1) return { error: "Station not found.", status: 404 };
+  } else {
+    await env.DB.prepare("INSERT INTO radio_stations (id, name, country, stream_url, tier, is_active) VALUES (?, ?, ?, ?, ?, ?)").bind(id, name, country || null, stream, tier, active).run();
+  }
+  await writeAdminAudit(env, admin, input.station_id ? "station_updated" : "station_created", "station", id, reason, { name, country, tier, is_active: Boolean(active) });
+  return { success: true, station_id: id };
+}
+
+async function adminListReports(env, url) {
+  const status = url.searchParams.get("status") || "open";
+  if (!["open","reviewing","resolved","dismissed","all"].includes(status)) return { error: "Invalid report status.", status: 400 };
+  const result = await env.DB.prepare(`
+    SELECT r.id, r.reporter_id, r.target_type, r.target_id, r.reason, r.status,
+      r.resolution, r.created_at, r.resolved_at, u.username AS reporter_username,
+      u.full_name AS reporter_name
+    FROM reports r LEFT JOIN users u ON u.id = r.reporter_id
+    WHERE (? = 'all' OR r.status = ?)
+    ORDER BY r.created_at DESC LIMIT 250
+  `).bind(status, status).all();
+  return { reports: result.results || [] };
+}
+
+async function adminResolveReport(env, admin, reportId, input) {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(reportId)) return { error: "Invalid report ID.", status: 400 };
+  const decision = String(input?.decision || "");
+  const reason = typeof input?.reason === "string" ? input.reason.trim() : "";
+  if (!["resolved","dismissed","reviewing"].includes(decision)) return { error: "Choose a valid report decision.", status: 400 };
+  if (reason.length < 5 || reason.length > 1000) return { error: "A resolution reason of 5–1,000 characters is required.", status: 400 };
+  const result = await env.DB.prepare(`
+    UPDATE reports SET status = ?, resolution = ?, resolved_by = ?, resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+    WHERE id = ? AND status IN ('open','reviewing')
+  `).bind(decision, reason, admin.id, reportId).run();
+  if (Number(result.meta?.changes ?? result.changes ?? 0) !== 1) return { error: "Report not found or already resolved.", status: 404 };
+  await writeAdminAudit(env, admin, "report_" + decision, "report", reportId, reason, {});
+  return { success: true, report_id: reportId, status: decision };
+}
+
 async function adminModerationQueue(env) {
   const [comments, videos, reports, ads, approvals, aiDecisions, aiAlerts] = await Promise.all([
     env.DB.prepare(`
@@ -1170,6 +1364,64 @@ export default {
         if (!user) return json({ error: "Authentication required" }, 401, origin);
         const rows = await env.DB.prepare("SELECT id, notification_type, title, message, target_type, target_id, read_at, created_at FROM user_notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 50").bind(user.id).all();
         return json({ notifications: rows.results || [] }, 200, origin);
+      }
+
+      if (url.pathname.startsWith("/api/admin/")) {
+        const user = await authenticatedUser(request, env);
+        if (!user) return json({ error: "Authentication required." }, 401, origin);
+        if (!await requireAdmin(env, user)) return json({ error: "Administrator role and fresh Firebase TOTP verification are required." }, 403, origin);
+        if (url.pathname === "/api/admin/dashboard" && request.method === "GET") return json(await adminDashboard(env), 200, origin);
+        if (url.pathname === "/api/admin/users" && request.method === "GET") {
+          const result = await adminListUsers(env, url);
+          return json(result, result.status || 200, origin);
+        }
+        const userActionMatch = url.pathname.match(/^\/api\/admin\/users\/([^/]+)\/actions$/);
+        if (userActionMatch && request.method === "POST") {
+          if (!isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required." }, 403, origin);
+          const input = await request.json().catch(() => ({}));
+          const result = await adminUserAction(env, user, userActionMatch[1], input);
+          return json(result, result.status || 200, origin);
+        }
+        if (url.pathname === "/api/admin/feature-flags" && request.method === "GET") return json(await adminListFeatureFlags(env), 200, origin);
+        const flagMatch = url.pathname.match(/^\/api\/admin\/feature-flags\/([^/]+)$/);
+        if (flagMatch && request.method === "PUT") {
+          if (!isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required." }, 403, origin);
+          const input = await request.json().catch(() => ({}));
+          const result = await adminSetFeatureFlag(env, user, decodeURIComponent(flagMatch[1]), input);
+          return json(result, result.status || 200, origin);
+        }
+        if (url.pathname === "/api/admin/settings" && request.method === "GET") return json(await adminGetSettings(env), 200, origin);
+        const settingMatch = url.pathname.match(/^\/api\/admin\/settings\/([^/]+)$/);
+        if (settingMatch && request.method === "PUT") {
+          if (!isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required." }, 403, origin);
+          const input = await request.json().catch(() => ({}));
+          const result = await adminSaveSetting(env, user, decodeURIComponent(settingMatch[1]), input);
+          return json(result, result.status || 200, origin);
+        }
+        if (url.pathname === "/api/admin/radio/stations" && request.method === "GET") return json(await adminListStations(env), 200, origin);
+        if (url.pathname === "/api/admin/radio/stations" && request.method === "POST") {
+          if (!isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required." }, 403, origin);
+          const input = await request.json().catch(() => ({}));
+          const result = await adminSaveStation(env, user, input);
+          return json(result, result.status || 200, origin);
+        }
+        if (url.pathname === "/api/admin/radio/stations" && request.method === "PUT") {
+          if (!isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required." }, 403, origin);
+          const input = await request.json().catch(() => ({}));
+          const result = await adminSaveStation(env, user, input);
+          return json(result, result.status || 200, origin);
+        }
+        if (url.pathname === "/api/admin/reports" && request.method === "GET") {
+          const result = await adminListReports(env, url);
+          return json(result, result.status || 200, origin);
+        }
+        const reportMatch = url.pathname.match(/^\/api\/admin\/reports\/([^/]+)$/);
+        if (reportMatch && request.method === "PATCH") {
+          if (!isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required." }, 403, origin);
+          const input = await request.json().catch(() => ({}));
+          const result = await adminResolveReport(env, user, reportMatch[1], input);
+          return json(result, result.status || 200, origin);
+        }
       }
       if (url.pathname === "/api/admin/moderation/queue" && request.method === "GET") {
         if (origin && !isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required" }, 403, origin);
