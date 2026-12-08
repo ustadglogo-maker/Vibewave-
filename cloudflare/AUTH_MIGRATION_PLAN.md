@@ -137,8 +137,8 @@ The staging frontend has not been intentionally promoted as a Firebase-only rele
 A read-only check of the connected VibeWave Supabase project found:
 - `public.users` currently contains 2 profiles.
 - `public.users.id` is UUID and has a foreign key to `auth.users.id`.
-- 7 public RLS policies currently depend on `auth.uid()` or Supabase `app_metadata.role`.
-- 14 public SQL functions currently reference `auth.uid()`.
+- 7 public RLS policies and 4 Storage object policies currently depend on `auth.uid()` or Supabase `app_metadata.role`.
+- 14 public SQL functions and 1 private media-access function currently reference `auth.uid()`.
 - The Cloudflare staging D1 database `vibewave-staging` currently has no rows in its `users` table.
 
 This means the existing profile rows and ownership IDs have not yet been migrated into staging D1. The current D1 provision endpoint can create a new UUID when it does not find an email; using that default for an existing Supabase user could create a second identity and orphan old content. Do not use that path for legacy users until a verified cross-database ID lookup/link has been implemented.
@@ -161,7 +161,7 @@ A future migration must preserve the existing Supabase UUIDs (or provide a compl
 2. Generate one strong random shared secret. Set it as Cloudflare Worker secret `FIREBASE_ADMIN_CLAIM_SECRET` for staging and as Firebase Functions secret `VIBEWAVE_ADMIN_CLAIM_SECRET`. Never put it in source code or chat.
 3. Set Firebase Functions parameter `VIBEWAVE_API_URL` to `https://vibewave-api-staging.chatza.workers.dev`, then deploy the functions from the repository root with `firebase deploy --only functions --project vibewave-b97c1`.
 4. Add the Firebase third-party Auth integration in the Supabase dashboard for project `qjlyxztjoiucosucrmeg`. The repository config file documents the same provider for future CLI configuration.
-5. Apply `supabase/migrations/20261208000000_firebase_third_party_auth.sql` to a dedicated staging Supabase database first. Verify the legacy-profile lookup/link RPCs, every RLS policy, all 14 affected RPC functions, existing profile ownership, and admin TOTP claims before applying it to the connected live database.
+5. Apply `supabase/migrations/20261208000000_firebase_third_party_auth.sql` to a dedicated staging Supabase database first. Verify the legacy-profile lookup/link RPCs, every RLS policy, all 15 affected SQL functions, existing profile ownership, and admin TOTP claims before applying it to the connected live database.
 6. Confirm the two existing public profiles keep their exact UUIDs and can sign in using newly established Firebase credentials. Supabase password hashes cannot be exported for a direct password migration; existing users must establish Firebase credentials using their existing email.
 7. Run the full staging workflow, test registration/verification/login/reset/logout/session restore, legacy profile linking, user-owned data, admin TOTP, and every protected RPC. Only then set GitHub variable `VIBEWAVE_FIREBASE_AUTH_READY=true` to allow the staging Pages deployment.
 8. After the frontend and data flows pass, remove Supabase JWT/session-cookie fallback from the Worker and test again. Do not delete the legacy `auth.users` rows; the hosted Supabase platform currently does not support disabling Supabase Auth itself, but VibeWave can stop using it for application sign-in.
