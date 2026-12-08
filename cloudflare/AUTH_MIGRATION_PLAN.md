@@ -167,3 +167,10 @@ A future migration must preserve the existing Supabase UUIDs (or provide a compl
 8. After the frontend and data flows pass, remove Supabase JWT/session-cookie fallback from the Worker and test again. Do not delete the legacy `auth.users` rows; the hosted Supabase platform currently does not support disabling Supabase Auth itself, but VibeWave can stop using it for application sign-in.
 
 The SQL migration file has been committed but has **not** been applied to the connected Supabase project. The Firebase Functions have been committed but have **not** been deployed, and the shared secret has not been configured. Production and the live Supabase schema remain unchanged.
+
+### SQL migration validation
+
+- The Firebase UUID-preserving SQL migration was executed against the connected Supabase schema inside an explicit transaction that ended with `ROLLBACK`.
+- The complete function/policy DDL parsed and executed without a SQL error, including the public RPCs, private media helper, public RLS policies, and Storage object policies.
+- Follow-up read-only checks confirmed the rollback: `public.users.firebase_uid` is still absent and the existing `users_id_fkey` to `auth.users` is still present. No live Supabase schema change or profile modification was retained.
+- The migration is not yet applied to any staging or production Supabase database. A dedicated staging database is still required for behavioral tests before any live application.
