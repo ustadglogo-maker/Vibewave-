@@ -716,7 +716,7 @@ function RadioManagementPanel(){
 }
 
 function AiModerationCenter(){
- const [queue,setQueue]=useState({comments:[],videos:[],reports:[],ads:[],other_approvals:[],totals:{}}),[loading,setLoading]=useState(true),[busy,setBusy]=useState(''),[reason,setReason]=useState('Reviewed against VibeWave Community Guidelines.'),[message,setMessage]=useState(''),[source,setSource]=useState('Cloudflare');
+ const [queue,setQueue]=useState({comments:[],videos:[],reports:[],ads:[],other_approvals:[],ai_decisions:[],totals:{}}),[loading,setLoading]=useState(true),[busy,setBusy]=useState(''),[reason,setReason]=useState('Reviewed against VibeWave Community Guidelines.'),[message,setMessage]=useState(''),[source,setSource]=useState('Cloudflare');
  const load=async()=>{
   setLoading(true);setMessage('');
   try{
@@ -750,7 +750,7 @@ function AiModerationCenter(){
   finally{setBusy('')}
  };
  const sections=[
-  ['Videos',queue.videos||[]],['Comments',queue.comments||[]],['Advertisements',queue.ads||[]],['Reports',queue.reports||[]],['Other approvals',queue.other_approvals||[]]
+  ['Videos',queue.videos||[]],['Comments',queue.comments||[]],['Advertisements',queue.ads||[]],['Reports',queue.reports||[]],['Other approvals',queue.other_approvals||[]],['Recent AI decisions',(queue.ai_decisions||[]).map(d=>({...d,target_type:'ai_decision',content:'Detector: '+(d.detector||'unknown')+' · Label: '+(d.label||'none')+' · Action: '+(d.action||'recorded')}))]
  ];
  const aiLabel=item=>item.ai_moderation_status||'AI status not recorded';
  return <div className="space-y-4">
