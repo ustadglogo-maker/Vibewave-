@@ -351,7 +351,7 @@ async function runAiModeration(env, targetType, targetId, content) {
       crypto.randomUUID(), targetType, targetId,
       result.flagged ? 1 : 0,
       labels.join(",") || (result.flagged ? "flagged" : "clear"),
-      result.flagged ? "hold_for_admin_review" : "auto_approved",
+      result.flagged ? "admin_alert_remove_review" : "screened_clear",
     ).run();
     return review;
   } catch {
@@ -370,7 +370,7 @@ async function requireAdmin(env, user) {
 }
 
 async function adminModerationQueue(env) {
-  const [comments, videos, reports, ads, approvals, aiDecisions] = await Promise.all([
+  const [comments, videos, reports, ads, approvals, aiDecisions, aiAlerts] = await Promise.all([
     env.DB.prepare(`
       SELECT c.id, 'comment' AS target_type, c.body AS content, c.moderation_status,
         c.ai_moderation_status, c.ai_moderation_reason, c.ai_moderation_labels,
@@ -413,6 +413,18 @@ async function adminModerationQueue(env) {
       SELECT id, target_type, target_id, detector, score, label, action, created_at
       FROM ai_detections ORDER BY created_at DESC LIMIT 100
     `).all(),
+    env.DB.prepare(`
+      SELECT d.id, d.target_type, d.target_id, d.detector, d.score, d.label, d.action, d.created_at,
+        CASE WHEN d.target_type = 'comment' THEN c.body ELSE v.caption END AS content,
+        CASE WHEN d.target_type = 'comment' THEN c.moderation_status ELSE v.moderation_status END AS moderation_status,
+        u.username, u.full_name
+      FROM ai_detections d
+      LEFT JOIN comments c ON d.target_type = 'comment' AND d.target_id = c.id
+      LEFT JOIN videos v ON d.target_type = 'video' AND d.target_id = v.id
+      LEFT JOIN users u ON u.id = COALESCE(c.user_id, v.user_id)
+      WHERE d.action IN ('admin_alert_remove_review','screening_unavailable')
+      ORDER BY d.created_at DESC LIMIT 250
+    `).all(),
   ]);
   const rows = (result) => result.results || [];
   return {
@@ -422,6 +434,7 @@ async function adminModerationQueue(env) {
     ads: rows(ads),
     other_approvals: rows(approvals),
     ai_decisions: rows(aiDecisions),
+    ai_alerts: rows(aiAlerts),
     totals: {
       comments: rows(comments).length,
       videos: rows(videos).length,
@@ -429,6 +442,7 @@ async function adminModerationQueue(env) {
       ads: rows(ads).length,
       other_approvals: rows(approvals).length,
       ai_decisions: rows(aiDecisions).length,
+      ai_alerts: rows(aiAlerts).length,
     },
   };
 }
@@ -439,8 +453,8 @@ async function adminModerateTarget(env, admin, targetType, targetId, decision, r
     return { error: "Provide a moderation reason of 5–1,000 characters", status: 400 };
   }
   const statements = {
-    comment: "UPDATE comments SET moderation_status = ?, moderation_reason = ? WHERE id = ? AND moderation_status = 'pending'",
-    video: "UPDATE videos SET moderation_status = ?, moderation_reason = ? WHERE id = ? AND moderation_status = 'pending'",
+    comment: "UPDATE comments SET moderation_status = ?, moderation_reason = ? WHERE id = ? AND moderation_status IN ('pending','approved')",
+    video: "UPDATE videos SET moderation_status = ?, moderation_reason = ? WHERE id = ? AND moderation_status IN ('pending','approved')",
     ad: "UPDATE ads SET status = ? WHERE id = ? AND status = 'pending'",
   };
   if (!statements[targetType]) return { error: "Unsupported moderation target", status: 400 };
@@ -458,7 +472,7 @@ async function adminModerateTarget(env, admin, targetType, targetId, decision, r
   return { success: true, target_type: targetType, target_id: targetId, decision };
 }
 
-async function createVideoComment(env, user, videoId, body) {
+async function createVideoComment(env, user, videoId, body, ctx) {
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(videoId)) return { error: "Invalid video id", status: 400 };
   if (typeof body !== "string") return { error: "Comment text is required", status: 400 };
   const text = body.trim();
@@ -473,21 +487,32 @@ async function createVideoComment(env, user, videoId, body) {
   `).bind(videoId).first();
   if (!video) return { error: "Video not found or unavailable", status: 404 };
   const id = crypto.randomUUID();
-  const ai = await runAiModeration(env, "comment", id, text);
-  const publishImmediately = ai.status === "passed" && !ai.flagged;
-  const moderationStatus = publishImmediately ? "approved" : "pending";
   await env.DB.prepare(`
     INSERT INTO comments (
       id, video_id, user_id, body, moderation_status, moderation_reason,
-      ai_moderation_status, ai_moderation_reason, ai_moderation_labels, ai_moderated_at
+      ai_moderation_status, ai_moderation_reason, ai_moderation_labels
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-  `).bind(id, videoId, user.id, text, moderationStatus, publishImmediately ? "Automatically published after AI safety screening passed." : ai.reason, ai.status, ai.reason, JSON.stringify(ai.labels)).run();
+    VALUES (?, ?, ?, ?, 'approved', 'Published immediately; automated safety screening runs in the background.', 'not_run', NULL, '[]')
+  `).bind(id, videoId, user.id, text).run();
+  const screen = async () => {
+    const ai = await runAiModeration(env, "comment", id, text);
+    await env.DB.prepare(`
+      UPDATE comments SET ai_moderation_status = ?, ai_moderation_reason = ?,
+        ai_moderation_labels = ?, ai_moderated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+      WHERE id = ?
+    `).bind(ai.status, ai.reason, JSON.stringify(ai.labels), id).run();
+    if (ai.status === "unavailable") {
+      await env.DB.prepare(`
+        INSERT INTO ai_detections (id, target_type, target_id, detector, score, label, action)
+        VALUES (?, 'comment', ?, 'openai_moderation', 0, 'screening_unavailable', 'screening_unavailable')
+      `).bind(crypto.randomUUID(), id).run();
+    }
+  };
+  if (ctx?.waitUntil) ctx.waitUntil(screen().catch(() => {}));
+  else await screen().catch(() => {});
   return {
-    comment: { id, video_id: videoId, body: text, moderation_status: moderationStatus, ai_moderation_status: ai.status },
-    published: publishImmediately,
-    warning: publishImmediately ? null : { code: ai.status === "flagged" ? "CONTENT_FLAGGED" : "AI_SCREENING_UNAVAILABLE", reason: ai.reason, labels: ai.labels },
-    message: publishImmediately ? "Published immediately. AI safety screening passed." : ai.status === "flagged" ? "Not published. AI screening flagged this comment; review the warning and edit before resubmitting." : "Not published yet. AI screening is unavailable; your comment is awaiting review.",
+    comment: { id, video_id: videoId, body: text, moderation_status: "approved", ai_moderation_status: ctx?.waitUntil ? "not_run" : "screened" },
+    published: true,
     status: 201,
   };
 }
@@ -612,7 +637,7 @@ async function publicProfileVideos(env, username, url) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const origin = request.headers.get("Origin");
     if (request.method === "OPTIONS") {
       if (origin && !isAllowedOrigin(origin)) return new Response(null, { status: 403 });
@@ -738,7 +763,7 @@ export default {
         } catch {
           return json({ error: "Invalid JSON request" }, 400, origin);
         }
-        const result = await createVideoComment(env, user, commentsMatch[1], input.body);
+        const result = await createVideoComment(env, user, commentsMatch[1], input.body, ctx);
         return json(result, result.status || 200, origin);
       }
       if (url.pathname === "/api/admin/moderation/queue" && request.method === "GET") {
