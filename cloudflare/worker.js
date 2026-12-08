@@ -155,7 +155,7 @@ async function verifyFirebaseClaims(token, env) {
     const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
     const verified = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, decodeBase64Url(parts[2]), new TextEncoder().encode(parts[0] + "." + parts[1]));
     if (!verified) return null;
-    return { uid: claims.sub, email: String(claims.email).trim().toLowerCase(), email_verified: true };
+    return { uid: claims.sub, email: String(claims.email).trim().toLowerCase(), email_verified: true, firebase: claims.firebase && typeof claims.firebase === "object" ? claims.firebase : null };
   } catch { return null; }
 }
 
