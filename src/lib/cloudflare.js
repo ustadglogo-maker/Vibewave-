@@ -101,6 +101,23 @@ export const cloudflareApi = {
     headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
     body: JSON.stringify({ media_asset_id: mediaAssetId, thumbnail_asset_id: thumbnailAssetId, title, caption }),
   }),
+  listMyMediaAssets: ({ accessToken, limit = 50, before = null } = {}) => {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (before) params.set("before", before);
+    return request("/api/me/media?" + params.toString(), { headers: accessToken ? { Authorization: "Bearer " + accessToken } : {} });
+  },
+  downloadMediaAsset: async ({ assetId, accessToken }) => {
+    if (!assetId || !accessToken) throw new Error("A file and signed-in session are required.");
+    const response = await fetch(cloudflareApiUrl() + "/api/media/" + encodeURIComponent(assetId), {
+      headers: { Authorization: "Bearer " + accessToken },
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw new Error(payload.error || "Could not download this file (" + response.status + ")");
+    }
+    return response.blob();
+  },
   getMediaAssetUrl: (assetId) => cloudflareApiUrl() + "/api/media/" + encodeURIComponent(assetId),
   deleteMediaAsset: ({ assetId, accessToken }) => request("/api/media/" + encodeURIComponent(assetId), {
     method: "DELETE",
