@@ -318,7 +318,7 @@ async function publicFeed(env, url, user = null) {
 
 async function runAiModeration(env, targetType, targetId, content) {
   if (!env.OPENAI_API_KEY) {
-    return { status: "unavailable", flagged: true, reason: "AI moderation is not configured; administrator review is required.", labels: ["ai_unavailable"] };
+    return { status: "unavailable", flagged: true, reason: "AI screening is temporarily unavailable. Your submission has not been published and is awaiting review.", labels: ["ai_unavailable"] };
   }
   try {
     const response = await fetch("https://api.openai.com/v1/moderations", {
@@ -337,7 +337,7 @@ async function runAiModeration(env, targetType, targetId, content) {
     const review = {
       status: result.flagged ? "flagged" : "passed",
       flagged: result.flagged,
-      reason: result.flagged ? "AI detected potentially unsafe content: " + (labels.join(", ") || "policy review") : "AI safety screening passed; administrator approval is still required.",
+      reason: result.flagged ? "AI detected potentially unsafe content: " + (labels.join(", ") || "policy review") : "AI safety screening passed. Content is eligible for immediate publication.",
       labels,
     };
     await env.DB.prepare(`
@@ -351,11 +351,11 @@ async function runAiModeration(env, targetType, targetId, content) {
       crypto.randomUUID(), targetType, targetId,
       result.flagged ? 1 : 0,
       labels.join(",") || (result.flagged ? "flagged" : "clear"),
-      result.flagged ? "hold_for_admin_review" : "admin_approval_required",
+      result.flagged ? "hold_for_admin_review" : "auto_approved",
     ).run();
     return review;
   } catch {
-    return { status: "unavailable", flagged: true, reason: "AI screening could not be completed; administrator review is required.", labels: ["ai_check_failed"] };
+    return { status: "unavailable", flagged: true, reason: "AI screening could not be completed. Your submission has not been published and is awaiting review.", labels: ["ai_check_failed"] };
   }
 }
 
@@ -370,7 +370,7 @@ async function requireAdmin(env, user) {
 }
 
 async function adminModerationQueue(env) {
-  const [comments, videos, reports, ads, approvals] = await Promise.all([
+  const [comments, videos, reports, ads, approvals, aiDecisions] = await Promise.all([
     env.DB.prepare(`
       SELECT c.id, 'comment' AS target_type, c.body AS content, c.moderation_status,
         c.ai_moderation_status, c.ai_moderation_reason, c.ai_moderation_labels,
@@ -409,6 +409,10 @@ async function adminModerationQueue(env) {
       FROM approval_queue WHERE status = 'pending'
       ORDER BY created_at ASC LIMIT 250
     `).all(),
+    env.DB.prepare(`
+      SELECT id, target_type, target_id, detector, score, label, action, created_at
+      FROM ai_detections ORDER BY created_at DESC LIMIT 100
+    `).all(),
   ]);
   const rows = (result) => result.results || [];
   return {
@@ -417,12 +421,14 @@ async function adminModerationQueue(env) {
     reports: rows(reports),
     ads: rows(ads),
     other_approvals: rows(approvals),
+    ai_decisions: rows(aiDecisions),
     totals: {
       comments: rows(comments).length,
       videos: rows(videos).length,
       reports: rows(reports).length,
       ads: rows(ads).length,
       other_approvals: rows(approvals).length,
+      ai_decisions: rows(aiDecisions).length,
     },
   };
 }
@@ -468,16 +474,20 @@ async function createVideoComment(env, user, videoId, body) {
   if (!video) return { error: "Video not found or unavailable", status: 404 };
   const id = crypto.randomUUID();
   const ai = await runAiModeration(env, "comment", id, text);
+  const publishImmediately = ai.status === "passed" && !ai.flagged;
+  const moderationStatus = publishImmediately ? "approved" : "pending";
   await env.DB.prepare(`
     INSERT INTO comments (
-      id, video_id, user_id, body, moderation_status,
+      id, video_id, user_id, body, moderation_status, moderation_reason,
       ai_moderation_status, ai_moderation_reason, ai_moderation_labels, ai_moderated_at
     )
-    VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-  `).bind(id, videoId, user.id, text, ai.status, ai.reason, JSON.stringify(ai.labels)).run();
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  `).bind(id, videoId, user.id, text, moderationStatus, publishImmediately ? "Automatically published after AI safety screening passed." : ai.reason, ai.status, ai.reason, JSON.stringify(ai.labels)).run();
   return {
-    comment: { id, video_id: videoId, body: text, moderation_status: "pending", ai_moderation_status: ai.status },
-    message: "Comment submitted for AI screening and administrator approval.",
+    comment: { id, video_id: videoId, body: text, moderation_status: moderationStatus, ai_moderation_status: ai.status },
+    published: publishImmediately,
+    warning: publishImmediately ? null : { code: ai.status === "flagged" ? "CONTENT_FLAGGED" : "AI_SCREENING_UNAVAILABLE", reason: ai.reason, labels: ai.labels },
+    message: publishImmediately ? "Published immediately. AI safety screening passed." : ai.status === "flagged" ? "Not published. AI screening flagged this comment; review the warning and edit before resubmitting." : "Not published yet. AI screening is unavailable; your comment is awaiting review.",
     status: 201,
   };
 }
