@@ -737,7 +737,7 @@ export default {
         if (!await requireAdmin(env, user)) return json({ error: "Administrator role and MFA are required" }, 403, origin);
         return json(await adminModerationQueue(env), 200, origin);
       }
-      const adminDecisionMatch = url.pathname.match(/^\\/api\\/admin\\/moderation\\/(comment|video|ad)\\/([^/]+)\\/decision$/);
+      const adminDecisionMatch = url.pathname.match(new RegExp("^/api/admin/moderation/(comment|video|ad)/([^/]+)/decision$"));
       if (adminDecisionMatch && request.method === "POST") {
         if (!isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required" }, 403, origin);
         const user = await authenticatedUser(request, env);
