@@ -17,7 +17,10 @@ await check("/api/public/settings", 200, (body) => body.settings && typeof body.
 await check("/api/integrations/status", 200, (body) =>
   ["livekit", "email", "ai", "payments"].every((name) =>
     typeof body.integrations?.[name]?.configured === "boolean"
-  ) && !JSON.stringify(body).includes("SECRET")
+  ) &&
+  body.integrations.ai.provider === "cloudflare_workers_ai" &&
+  body.integrations.ai.model === "@cf/meta/llama-guard-3-8b" &&
+  !JSON.stringify(body).includes("SECRET")
 );
 const liveKitProbe = await fetch(new URL("/api/livekit/token", base), {
   method: "POST",
