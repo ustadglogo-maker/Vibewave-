@@ -144,3 +144,26 @@ A read-only check of the connected VibeWave Supabase project found:
 This means the existing profile rows and ownership IDs have not yet been migrated into staging D1. The current D1 provision endpoint can create a new UUID when it does not find an email; using that default for an existing Supabase user could create a second identity and orphan old content. Do not use that path for legacy users until a verified cross-database ID lookup/link has been implemented.
 
 A future migration must preserve the existing Supabase UUIDs (or provide a complete, tested mapping) across D1, Supabase tables, foreign keys, RLS policies, and RPC functions. It must also replace admin policies that currently read Supabase `app_metadata.role`; the Firebase database-role blocking function only assigns `role: authenticated` and intentionally never grants VibeWave administrator privileges.
+
+### Latest implementation additions
+
+- Removed every direct `supabase.auth` call from `src/App.jsx`; the frontend auth adapter is Firebase-backed.
+- `src/lib/supabase.js` now supplies Firebase ID tokens through the Supabase JS `accessToken` callback and disables Supabase Auth session persistence/refresh.
+- Added `supabase/config.toml` to declare Firebase project `vibewave-b97c1` as the third-party Auth provider.
+- Added a staged SQL migration at `supabase/migrations/20261208000000_firebase_third_party_auth.sql`. It preserves existing public UUIDs, adds a Firebase UID mapping, replaces `auth.uid()` ownership checks with the mapped UUID helper, adds profile lookup/link RPCs, and removes only the `public.users.id -> auth.users.id` foreign key. It does not delete `auth.users` rows or application profiles.
+- The Worker now looks up a legacy Supabase profile using the verified Firebase token before creating a D1 profile. If a legacy profile exists, it reuses that UUID; if the Supabase integration/RPC is unavailable, it returns a configuration error instead of creating a duplicate ID.
+- Added a Firebase callable function that asks the Worker to verify the D1 administrator role and only then sets the Supabase-compatible admin claims. The Worker endpoint is protected by a shared secret; client-supplied admin roles are ignored.
+- The staging Pages deployment is gated by the GitHub repository variable `VIBEWAVE_FIREBASE_AUTH_READY=true`. The new Firebase UI must not be published until the external Firebase and Supabase configuration plus the SQL migration are tested.
+
+### Required deployment/configuration sequence
+
+1. In Firebase project `vibewave-b97c1`, enable Firebase Authentication with Identity Platform, enable Email/Password and TOTP MFA, and add the staging/production domains to Authorized Domains.
+2. Generate one strong random shared secret. Set it as Cloudflare Worker secret `FIREBASE_ADMIN_CLAIM_SECRET` for staging and as Firebase Functions secret `VIBEWAVE_ADMIN_CLAIM_SECRET`. Never put it in source code or chat.
+3. Set Firebase Functions parameter `VIBEWAVE_API_URL` to `https://vibewave-api-staging.chatza.workers.dev`, then deploy the functions from the repository root with `firebase deploy --only functions --project vibewave-b97c1`.
+4. Add the Firebase third-party Auth integration in the Supabase dashboard for project `qjlyxztjoiucosucrmeg`. The repository config file documents the same provider for future CLI configuration.
+5. Apply `supabase/migrations/20261208000000_firebase_third_party_auth.sql` to a dedicated staging Supabase database first. Verify the legacy-profile lookup/link RPCs, every RLS policy, all 14 affected RPC functions, existing profile ownership, and admin TOTP claims before applying it to the connected live database.
+6. Confirm the two existing public profiles keep their exact UUIDs and can sign in using newly established Firebase credentials. Supabase password hashes cannot be exported for a direct password migration; existing users must establish Firebase credentials using their existing email.
+7. Run the full staging workflow, test registration/verification/login/reset/logout/session restore, legacy profile linking, user-owned data, admin TOTP, and every protected RPC. Only then set GitHub variable `VIBEWAVE_FIREBASE_AUTH_READY=true` to allow the staging Pages deployment.
+8. After the frontend and data flows pass, remove Supabase JWT/session-cookie fallback from the Worker and test again. Do not delete the legacy `auth.users` rows; the hosted Supabase platform currently does not support disabling Supabase Auth itself, but VibeWave can stop using it for application sign-in.
+
+The SQL migration file has been committed but has **not** been applied to the connected Supabase project. The Firebase Functions have been committed but have **not** been deployed, and the shared secret has not been configured. Production and the live Supabase schema remain unchanged.
