@@ -172,5 +172,6 @@ The SQL migration file has been committed but has **not** been applied to the co
 
 - The Firebase UUID-preserving SQL migration was executed against the connected Supabase schema inside an explicit transaction that ended with `ROLLBACK`.
 - The complete function/policy DDL parsed and executed without a SQL error, including the public RPCs, private media helper, public RLS policies, and Storage object policies.
+- A synthetic verified Firebase JWT was set inside the rollback transaction; profile lookup, profile linking, and Firebase-UID-to-UUID resolution succeeded. The probe profile was then confirmed absent after rollback.
 - Follow-up read-only checks confirmed the rollback: `public.users.firebase_uid` is still absent and the existing `users_id_fkey` to `auth.users` is still present. No live Supabase schema change or profile modification was retained.
 - The migration is not yet applied to any staging or production Supabase database. A dedicated staging database is still required for behavioral tests before any live application.
