@@ -80,7 +80,7 @@ export async function verifyTotp({ factorId, code }) {
   const { data, error } = await db.auth.mfa.verify({
     factorId,
     challengeId: challenge.id,
-    code: String(code).replace(/\\s/g, ''),
+    code: String(code).replace(/\s/g, ''),
   })
   if (error) throw error
   return data
@@ -123,7 +123,7 @@ export async function verifyEmailSignup({ email, token }) {
   const db = client()
   const { data, error } = await db.auth.verifyOtp({
     email: email.trim().toLowerCase(),
-    token: String(token).replace(/\\s/g, ''),
+    token: String(token).replace(/\s/g, ''),
     type: 'signup',
   })
   if (error) throw error
@@ -160,8 +160,8 @@ export async function updateAccountPassword({ password }) {
 
 export async function sendPhoneOtp({ phone }) {
   const db = client()
-  const normalizedPhone = String(phone || '').replace(/[\\s()-]/g, '')
-  if (!/^\\+[1-9]\\d{7,14}$/.test(normalizedPhone)) {
+  const normalizedPhone = String(phone || '').replace(/[\s()-]/g, '')
+  if (!/^\+[1-9]\d{7,14}$/.test(normalizedPhone)) {
     throw new Error('Enter a valid phone number with its international country code.')
   }
   const { data, error } = await db.functions.invoke('phone-otp', {
@@ -174,8 +174,8 @@ export async function sendPhoneOtp({ phone }) {
 
 export async function verifyPhoneOtp({ token }) {
   const db = client()
-  const code = String(token || '').replace(/\\s/g, '')
-  if (!/^\\d{6}$/.test(code)) throw new Error('Enter the 6-digit SMS code.')
+  const code = String(token || '').replace(/\s/g, '')
+  if (!/^\d{6}$/.test(code)) throw new Error('Enter the 6-digit SMS code.')
   const { data, error } = await db.functions.invoke('phone-otp', {
     body: { action: 'verify', code },
   })
