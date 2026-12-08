@@ -471,7 +471,7 @@ test("public media requires the video creator account to be active", async () =>
 });
 
 
-test("Cloudflare comment creation records AI screening and still requires admin approval", async () => {
+test("Cloudflare comment creation publishes immediately when AI screening passes", async () => {
   const { env } = makeEnv();
   env.OPENAI_API_KEY = "test-ai-key";
   const originalFetch = globalThis.fetch;
@@ -507,11 +507,14 @@ test("Cloudflare comment creation records AI screening and still requires admin 
     assert.equal(response.status, 201);
     const body = await response.json();
     assert.equal(body.comment.ai_moderation_status, "passed");
-    assert.equal(body.comment.moderation_status, "pending");
+    assert.equal(body.comment.moderation_status, "approved");
+    assert.equal(body.published, true);
+    assert.equal(body.warning, null);
     const insert = writes.find(entry => entry.sql.includes("INSERT INTO comments"));
     assert.ok(insert);
     assert.ok(insert.sql.includes("ai_moderation_status"));
-    assert.equal(insert.params[4], "passed");
+    assert.equal(insert.params[4], "approved");
+    assert.equal(insert.params[6], "passed");
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -544,8 +547,12 @@ test("Cloudflare comment creation fails closed when AI moderation is unavailable
   const body = await response.json();
   assert.equal(body.comment.ai_moderation_status, "unavailable");
   assert.equal(body.comment.moderation_status, "pending");
+  assert.equal(body.published, false);
+  assert.equal(body.warning.code, "AI_SCREENING_UNAVAILABLE");
+  assert.match(body.warning.reason, /not been published/);
   const insert = writes.find(entry => entry.sql.includes("INSERT INTO comments"));
-  assert.equal(insert.params[4], "unavailable");
+  assert.equal(insert.params[4], "pending");
+  assert.equal(insert.params[6], "unavailable");
 });
 
 test("admin moderation queue requires MFA level 2 and a D1 admin role", async () => {
