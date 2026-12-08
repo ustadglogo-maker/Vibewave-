@@ -131,10 +131,44 @@ async function verifySupabaseAccessToken(token, env) {
   } catch { return null; }
 }
 
+
+async function verifyFirebaseIdToken(token, env) {
+  const projectId = env.FIREBASE_PROJECT_ID || "vibewave-b97c1";
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  let header, claims;
+  try { header = decodeJwtPart(parts[0]); claims = decodeJwtPart(parts[1]); } catch { return null; }
+  const now = Math.floor(Date.now() / 1000);
+  if (header.alg !== "RS256" || !header.kid ||
+      claims.iss !== "https://securetoken.google.com/" + projectId ||
+      claims.aud !== projectId || !claims.sub || claims.sub.length > 128 ||
+      !claims.email || claims.email_verified !== true ||
+      !Number.isFinite(claims.exp) || claims.exp <= now ||
+      !Number.isFinite(claims.iat) || claims.iat > now + 60 ||
+      !Number.isFinite(claims.auth_time) || claims.auth_time > now + 60) return null;
+  try {
+    const response = await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");
+    if (!response.ok) return null;
+    const jwks = await response.json();
+    const jwk = jwks.keys?.find(item => item.kid === header.kid && item.kty === "RSA");
+    if (!jwk) return null;
+    const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+    const verified = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, decodeBase64Url(parts[2]), new TextEncoder().encode(parts[0] + "." + parts[1]));
+    if (!verified) return null;
+    const email = String(claims.email).trim().toLowerCase();
+    const profile = await env.DB.prepare("SELECT id, username, full_name, account_status FROM users WHERE email = ? COLLATE NOCASE LIMIT 1").bind(email).first();
+    if (!profile || profile.account_status !== "active") return null;
+    await env.DB.prepare("UPDATE users SET firebase_uid = COALESCE(firebase_uid, ?) WHERE id = ? AND (firebase_uid IS NULL OR firebase_uid = ?)").bind(claims.sub, profile.id, claims.sub).run();
+    const linked = await env.DB.prepare("SELECT id, username, full_name, account_status FROM users WHERE id = ? AND firebase_uid = ? LIMIT 1").bind(profile.id, claims.sub).first();
+    if (!linked || linked.account_status !== "active") return null;
+    return { ...linked, mfa_level: 1, auth_provider: "firebase" };
+  } catch { return null; }
+}
+
 async function authenticatedUser(request, env) {
   const authorization = request.headers.get("Authorization") || "";
   const bearer = authorization.match(/^Bearer\s+(.+)$/i)?.[1];
-  if (bearer) return verifySupabaseAccessToken(bearer, env);
+  if (bearer) return await verifyFirebaseIdToken(bearer, env) || await verifySupabaseAccessToken(bearer, env);
 
   const token = readSessionCookie(request);
   if (!token) return null;
