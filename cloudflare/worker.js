@@ -59,79 +59,6 @@ function decodeJwtPart(value) {
   return JSON.parse(new TextDecoder().decode(decodeBase64Url(value)));
 }
 
-async function verifySupabaseAccessToken(token, env) {
-  if (!env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) return null;
-  const parts = token.split(".");
-  if (parts.length !== 3) return null;
-  let header, claims;
-  try {
-    header = decodeJwtPart(parts[0]);
-    claims = decodeJwtPart(parts[1]);
-  } catch { return null; }
-
-  const now = Math.floor(Date.now() / 1000);
-  const issuer = env.SUPABASE_URL.replace(/\/$/, "") + "/auth/v1";
-  const audience = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-  if (claims.iss !== issuer || !audience.includes("authenticated") ||
-      claims.role !== "authenticated" || !claims.sub ||
-      !Number.isFinite(claims.exp) || claims.exp <= now ||
-      (claims.nbf && claims.nbf > now + 30)) return null;
-
-  const signedData = new TextEncoder().encode(parts[0] + "." + parts[1]);
-  const signature = decodeBase64Url(parts[2]);
-  let verified = false;
-  try {
-    if (header.alg === "HS256" && env.SUPABASE_JWT_SECRET) {
-      const key = await crypto.subtle.importKey(
-        "raw", new TextEncoder().encode(env.SUPABASE_JWT_SECRET),
-        { name: "HMAC", hash: "SHA-256" }, false, ["verify"],
-      );
-      verified = await crypto.subtle.verify("HMAC", key, signature, signedData);
-    } else if (header.alg === "ES256" || header.alg === "RS256") {
-      const jwksUrl = new URL("/auth/v1/.well-known/jwks.json", env.SUPABASE_URL);
-      const response = await fetch(jwksUrl);
-      if (!response.ok) return null;
-      const jwks = await response.json();
-      const jwk = jwks.keys?.find((item) => item.kid === header.kid && (!item.use || item.use === "sig"));
-      if (!jwk) return null;
-      const algorithm = header.alg === "ES256"
-        ? { name: "ECDSA", namedCurve: "P-256" }
-        : { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
-      const key = await crypto.subtle.importKey("jwk", jwk, algorithm, false, ["verify"]);
-      const verifyAlgorithm = header.alg === "ES256"
-        ? { name: "ECDSA", hash: "SHA-256" }
-        : { name: "RSASSA-PKCS1-v1_5" };
-      verified = await crypto.subtle.verify(verifyAlgorithm, key, signature, signedData);
-    }
-  } catch { return null; }
-  if (!verified) return null;
-
-  const profileUrl = new URL("/rest/v1/users", env.SUPABASE_URL);
-  profileUrl.searchParams.set("id", "eq." + claims.sub);
-  profileUrl.searchParams.set("select", "id,username,full_name,account_status");
-  profileUrl.searchParams.set("limit", "1");
-  try {
-    const profileResponse = await fetch(profileUrl, {
-      headers: {
-        apikey: env.SUPABASE_ANON_KEY,
-        Authorization: "Bearer " + token,
-      },
-    });
-    if (!profileResponse.ok) return null;
-    const profiles = await profileResponse.json();
-    const profile = Array.isArray(profiles) ? profiles[0] : null;
-    if (!profile || profile.id !== claims.sub || profile.account_status !== "active") return null;
-    return {
-      id: profile.id,
-      username: profile.username,
-      full_name: profile.full_name,
-      account_status: profile.account_status,
-      mfa_level: claims.aal === "aal2" ? 2 : 1,
-    };
-  } catch { return null; }
-}
-
-
 async function verifyFirebaseClaims(token, env) {
   const projectId = env.FIREBASE_PROJECT_ID || "vibewave-b97c1";
   const parts = token.split(".");
@@ -175,7 +102,7 @@ async function verifyFirebaseIdToken(token, env) {
 async function authenticatedUser(request, env) {
   const authorization = request.headers.get("Authorization") || "";
   const bearer = authorization.match(/^Bearer\s+(.+)$/i)?.[1];
-  if (bearer) return await verifyFirebaseIdToken(bearer, env) || await verifySupabaseAccessToken(bearer, env);
+  if (bearer) return await verifyFirebaseIdToken(bearer, env);
 
   const token = readSessionCookie(request);
   if (!token) return null;
@@ -991,7 +918,7 @@ export default {
       }
       if (url.pathname === "/api/auth/provision" && request.method === "POST") {
         if (!isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required." }, 403, origin);
-        const bearer = (request.headers.get("Authorization") || "").match(/^Bearer\s+(.+)$/i)?.[1];
+        const bearer = (request.headers.get("Authorization") || "").match(/^Bearer\\s+(.+)$/i)?.[1];
         if (!bearer) return json({ error: "A verified Firebase sign-in is required." }, 401, origin);
         const claims = await verifyFirebaseClaims(bearer, env);
         if (!claims) return json({ error: "Verify your email address and sign in again before creating your VibeWave profile." }, 401, origin);
@@ -1003,67 +930,17 @@ export default {
         } catch {
           return json({ error: "Invalid JSON request." }, 400, origin);
         }
-        const suppliedProfile = input && typeof input.profile === "object" && input.profile !== null ? input.profile : {};
-        let legacyProfile = null;
-        if (!env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) {
-          return json({ error: "The Firebase profile-linking database integration is not configured." }, 503, origin);
-        }
-        try {
-          const lookupUrl = new URL("/rest/v1/rpc/vw_lookup_firebase_profile", env.SUPABASE_URL);
-          const lookupResponse = await fetch(lookupUrl, {
-            method: "POST",
-            headers: {
-              apikey: env.SUPABASE_ANON_KEY,
-              Authorization: "Bearer " + bearer,
-              "Content-Type": "application/json",
-            },
-            body: "{}",
-          });
-          if (!lookupResponse.ok) {
-            return json({ error: "Firebase-to-profile linking is not ready. Check the Supabase Firebase integration and migration." }, 503, origin);
-          }
-          legacyProfile = await lookupResponse.json();
-          if (Array.isArray(legacyProfile)) legacyProfile = legacyProfile[0] || null;
-        } catch {
-          return json({ error: "Could not verify the existing VibeWave profile. Please try again." }, 503, origin);
-        }
-
-        if (legacyProfile && legacyProfile.account_status && legacyProfile.account_status !== "active") {
-          return json({ error: "This existing VibeWave account is " + legacyProfile.account_status + ". Contact support before linking Firebase." }, 403, origin);
-        }
-        const username = String(legacyProfile?.username || suppliedProfile.username || "").trim().toLowerCase();
-        const fullName = String(legacyProfile?.full_name || suppliedProfile.fullName || "").trim();
-        const phone = String(legacyProfile?.phone || suppliedProfile.phone || "").trim();
-        const country = String(legacyProfile?.country || suppliedProfile.country || "").trim();
-        const city = String(legacyProfile?.city || suppliedProfile.city || "").trim();
-        const dateOfBirth = String(legacyProfile?.date_of_birth || suppliedProfile.dateOfBirth || "").trim();
-        const gender = String(legacyProfile?.gender || suppliedProfile.gender || "").trim();
-        if (username) {
-          try {
-            const usernameResponse = await fetch(new URL("/rest/v1/rpc/vw_check_firebase_username", env.SUPABASE_URL), {
-              method: "POST",
-              headers: {
-                apikey: env.SUPABASE_ANON_KEY,
-                Authorization: "Bearer " + bearer,
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({ p_username: username }),
-            });
-            if (!usernameResponse.ok) return json({ error: "Username availability could not be verified. Please try again." }, 503, origin);
-            if (await usernameResponse.json() !== true) return json({ error: "That username is already in use. Please choose another one." }, 409, origin);
-          } catch {
-            return json({ error: "Username availability could not be verified. Please try again." }, 503, origin);
-          }
-        }
+        const profile = input && typeof input.profile === "object" && input.profile !== null ? input.profile : {};
+        const username = String(profile.username || "").trim().toLowerCase();
+        const fullName = String(profile.fullName || "").trim();
+        const phone = String(profile.phone || "").trim();
+        const country = String(profile.country || "").trim();
+        const city = String(profile.city || "").trim();
+        const dateOfBirth = String(profile.dateOfBirth || "").trim();
+        const gender = String(profile.gender || "").trim();
         try {
           let user = await env.DB.prepare("SELECT id, email, username, full_name, phone, country, city, date_of_birth, gender, account_status, firebase_uid, role FROM users WHERE email = ? COLLATE NOCASE LIMIT 1").bind(claims.email).first();
-          if (legacyProfile?.id && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(legacyProfile.id))) {
-            return json({ error: "The existing profile ID is invalid. Contact VibeWave support." }, 409, origin);
-          }
           if (user) {
-            if (legacyProfile?.id && user.id !== legacyProfile.id) {
-              return json({ error: "The existing profile ID does not match the staging account. Contact support before linking." }, 409, origin);
-            }
             if (user.account_status !== "active") return json({ error: "This account is not active. Contact VibeWave support." }, 403, origin);
             if (user.firebase_uid && user.firebase_uid !== claims.uid) return json({ error: "This email is already linked to another sign-in identity. Contact support." }, 409, origin);
             if (!user.firebase_uid) {
@@ -1076,20 +953,18 @@ export default {
             if (!fullName || fullName.length > 100 || phone.length > 32 || country.length > 80 || city.length > 100 || dateOfBirth.length > 10 || gender.length > 40) {
               return json({ error: "Check your profile details and try again." }, 400, origin);
             }
-            const id = legacyProfile?.id || crypto.randomUUID();
-            await env.DB.prepare("INSERT INTO users (id, email, username, full_name, phone, country, city, date_of_birth, gender, firebase_uid, is_verified, role) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)")
-              .bind(id, claims.email, username, fullName, phone || null, country || null, city || null, dateOfBirth || null, gender || null, claims.uid, legacyProfile?.is_admin === true ? "admin" : "user").run();
+            const taken = await env.DB.prepare("SELECT id FROM users WHERE username = ? COLLATE NOCASE LIMIT 1").bind(username).first();
+            if (taken) return json({ error: "That username is already in use. Please choose another one." }, 409, origin);
+            const id = crypto.randomUUID();
+            await env.DB.prepare("INSERT INTO users (id, email, username, full_name, phone, country, city, date_of_birth, gender, firebase_uid, is_verified, role) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'user')")
+              .bind(id, claims.email, username, fullName, phone || null, country || null, city || null, dateOfBirth || null, gender || null, claims.uid).run();
             user = await env.DB.prepare("SELECT id, email, username, full_name, phone, country, city, date_of_birth, gender, account_status, firebase_uid, role FROM users WHERE id = ? LIMIT 1").bind(id).first();
-          }
-          if (legacyProfile?.is_admin === true && user.role !== "admin") {
-            await env.DB.prepare("UPDATE users SET role = 'admin', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ? AND account_status = 'active'").bind(user.id).run();
-            user.role = "admin";
           }
           if (!user || user.account_status !== "active") return json({ error: "Your VibeWave profile could not be activated." }, 409, origin);
           return json({ user: { id: user.id, email: user.email, username: user.username, full_name: user.full_name, phone: user.phone, country: user.country, city: user.city, date_of_birth: user.date_of_birth, gender: user.gender, account_status: user.account_status, is_verified: true } }, 200, origin);
         } catch (error) {
           const message = String(error?.message || "");
-          if (/UNIQUE constraint failed: users\.(username|email)/i.test(message)) return json({ error: "That username or email is already in use. Sign in or choose another username." }, 409, origin);
+          if (/UNIQUE constraint failed: users\\.(username|email)/i.test(message)) return json({ error: "That username or email is already in use. Sign in or choose another username." }, 409, origin);
           throw error;
         }
       }
