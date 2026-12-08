@@ -917,6 +917,37 @@ async function makeVerifiedFirebaseTestToken({ projectId = "vibewave-test", uid 
   };
 }
 
+test("Firebase admin claim lookup requires a secret and checks the D1 admin role", async () => {
+  const { env } = makeEnv();
+  env.FIREBASE_ADMIN_CLAIM_SECRET = "staging-secret-value";
+  env.DB.prepare = sql => ({
+    bind: (...params) => ({
+      first: async () => {
+        assert.match(sql, /firebase_uid = \? AND role = 'admin'/);
+        assert.equal(params[0], "firebase-admin-uid");
+        return { id: "admin-profile-id" };
+      },
+    }),
+  });
+  const denied = await worker.fetch(new Request("https://api.test/api/internal/firebase-claims", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ uid: "firebase-admin-uid" }),
+  }), env);
+  assert.equal(denied.status, 403);
+
+  const allowed = await worker.fetch(new Request("https://api.test/api/internal/firebase-claims", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-vw-claim-secret": "staging-secret-value",
+    },
+    body: JSON.stringify({ uid: "firebase-admin-uid" }),
+  }), env);
+  assert.equal(allowed.status, 200);
+  assert.deepEqual(await allowed.json(), { is_admin: true });
+});
+
 test("Firebase auth status derives administrator MFA from the verified ID token and D1 role", async () => {
   const { env } = makeEnv();
   env.FIREBASE_PROJECT_ID = "vibewave-test";
