@@ -1324,7 +1324,7 @@ test("Firebase TOTP admin can read Cloudflare dashboard and write audited featur
     : new Response("unexpected URL", { status: 404 });
   const admin = { id: "admin-profile", username: "admin", full_name: "Admin", account_status: "active", role: "admin", firebase_uid: "firebase-new-user" };
   const writes = [];
-  env.DB.prepare = sql => ({ bind: (...params) => ({
+  env.DB.prepare = sql => ({ first: async () => sql.includes("wallet_funded_minor") ? { total_users: 1, active_users: 1, banned_users: 0, suspended_users: 0, verified_users: 1, videos: 0, pending_videos: 0, live_now: 0, open_reports: 0, pending_withdrawals: 0, subscribers: 0, wallet_funded_minor: 0 } : null, bind: (...params) => ({
     first: async () => {
       if (sql.includes("WHERE email =") || sql.includes("WHERE id = ? AND firebase_uid") || sql.includes("role = 'admin'")) return admin;
       if (sql.includes("wallet_funded_minor")) return { total_users: 1, active_users: 1, banned_users: 0, suspended_users: 0, verified_users: 1, videos: 0, pending_videos: 0, live_now: 0, open_reports: 0, pending_withdrawals: 0, subscribers: 0, wallet_funded_minor: 0 };
