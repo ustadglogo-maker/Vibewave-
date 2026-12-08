@@ -14,7 +14,6 @@
     "test:firebase-auth-migration": "node scripts/check-firebase-auth-migration.mjs"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.49.1",
     "firebase": "^11.1.0",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
