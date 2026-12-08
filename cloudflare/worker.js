@@ -380,6 +380,42 @@ async function runAiModeration(env, targetType, targetId, content, userId = null
   }
 }
 
+async function analyzePostContent(env, content) {
+  const unavailable = { status: "unavailable", ai_generated_status: "unavailable", fact_check_status: "unavailable", fact_check_reason: "We could not complete the automatic AI and fact-check analysis. Your post remains public. Please review factual claims before sharing.", fact_check_sources: [] };
+  if (!env.OPENAI_API_KEY) return unavailable;
+  try {
+    const prompt = [
+      "Analyze this public social-media post text for two separate questions. Search the live web for factual claims before judging truthfulness.",
+      "Return ONLY valid JSON with keys ai_generated_status, fact_check_status, fact_check_reason, sources.",
+      "ai_generated_status must be one of: likely_ai, likely_human, uncertain. Text-only AI-authorship detection is unreliable: use likely_ai only with unusually strong evidence or explicit disclosure; otherwise use uncertain. Never claim certainty.",
+      "fact_check_status must be one of: likely_false, potential_misinformation, supported, mixed, unverified.",
+      "Use likely_false only when at least two credible independent sources directly contradict the central factual claim. Use potential_misinformation only when credible evidence shows materially misleading framing but certainty is incomplete. Use supported only when credible sources support the central claim. Use mixed when significant claims conflict. Use unverified when there are no checkable factual claims or evidence is insufficient.",
+      "Do not treat opinion, satire, fiction, personal experience, predictions, or questions as fake news. Do not infer falsehood from lack of search results. Never invent sources. Provide at most five source objects with title and url. Keep fact_check_reason under 500 characters.",
+      "Post text:\\n" + content,
+    ].join("\\n\\n");
+    const response = await fetch("https://api.openai.com/v1/responses", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + env.OPENAI_API_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "gpt-6.2-astra", tools: [{ type: "web_search", search_context_size: "medium" }], tool_choice: "required", include: ["web_search_call.action.sources"], input: prompt }),
+    });
+    if (!response.ok) throw new Error("AI analysis service returned " + response.status);
+    const payload = await response.json();
+    const output = typeof payload.output_text === "string" ? payload.output_text : (payload.output || []).filter((item) => item.type === "message").flatMap((item) => item.content || []).filter((part) => part.type === "output_text").map((part) => part.text || "").join("\\n");
+    const jsonText = output.match(/\\{[\\s\\S]*\\}/)?.[0];
+    if (!jsonText) throw new Error("AI analysis returned no structured result");
+    const result = JSON.parse(jsonText);
+    const aiAllowed = ["likely_ai", "likely_human", "uncertain"];
+    const factAllowed = ["likely_false", "potential_misinformation", "supported", "mixed", "unverified"];
+    const sources = new Map();
+    for (const item of payload.output || []) if (item.type === "web_search_call") for (const source of item.action?.sources || []) {
+      try { const parsed = new URL(source.url); if (["http:", "https:"].includes(parsed.protocol)) sources.set(parsed.href, { title: String(source.title || parsed.hostname).slice(0, 180), url: parsed.href }); } catch {}
+    }
+    for (const source of Array.isArray(result.sources) ? result.sources : []) {
+      try { const parsed = new URL(source.url); if (["http:", "https:"].includes(parsed.protocol)) sources.set(parsed.href, { title: String(source.title || parsed.hostname).slice(0, 180), url: parsed.href }); } catch {}
+    }
+    return { status: "completed", ai_generated_status: aiAllowed.includes(result.ai_generated_status) ? result.ai_generated_status : "uncertain", fact_check_status: factAllowed.includes(result.fact_check_status) ? result.fact_check_status : "unverified", fact_check_reason: typeof result.fact_check_reason === "string" ? result.fact_check_reason.slice(0, 500) : "", fact_check_sources: [...sources.values()].slice(0, 5) };
+  } catch { return unavailable; }
+}
 async function requireAdmin(env, user) {
   if (!user || Number(user.mfa_level || 0) < 2) return false;
   const admin = await env.DB.prepare(`
@@ -788,6 +824,15 @@ export default {
         }
         const result = await createVideoComment(env, user, commentsMatch[1], input.body, ctx);
         return json(result, result.status || 200, origin);
+      }
+      if (url.pathname === "/api/content/analyze" && request.method === "POST") {
+        const user = await authenticatedUser(request, env);
+        if (!user || user.account_status !== "active") return json({ error: "A valid signed-in account is required" }, 401, origin);
+        const input = await request.json().catch(() => ({}));
+        const content = typeof input.content === "string" ? input.content.trim() : "";
+        if (!content || content.length > 8000) return json({ error: "Post text must contain 1–8,000 characters" }, 400, origin);
+        const analysis = await analyzePostContent(env, content);
+        return json({ ...analysis, published: true }, 200, origin);
       }
       if (url.pathname === "/api/me/notifications" && request.method === "GET") {
         const user = await authenticatedUser(request, env);
