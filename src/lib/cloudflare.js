@@ -95,6 +95,15 @@ export const cloudflareApi = {
       body: JSON.stringify({ decision, reason }),
     });
   },
+  analyzePostContent: ({ content, accessToken }) => {
+    if (typeof content !== "string" || !content.trim()) throw new Error("Post text is required for AI analysis.");
+    if (content.trim().length > 8000) throw new Error("Post text must be 8,000 characters or fewer.");
+    return request("/api/content/analyze", {
+      method: "POST",
+      headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
+      body: JSON.stringify({ content: content.trim() }),
+    });
+  },
   getFeed: ({ limit = 20, cursor = null, feedMode = "for_you", accessToken } = {}) => {
     const params = new URLSearchParams({ limit: String(limit), feed_mode: feedMode });
     if (cursor) params.set("cursor", cursor);
