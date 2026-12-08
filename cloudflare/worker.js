@@ -578,7 +578,7 @@ async function publicProfile(env, username) {
     return { error: "Invalid username", status: 400 };
   }
   const profile = await env.DB.prepare(`
-    SELECT id, username, full_name, avatar_url, cover_url, bio, is_verified, created_at
+    SELECT id, username, full_name, avatar_url, cover_url, bio, website_url, app_url, is_verified, created_at
     FROM users
     WHERE username = ? COLLATE NOCASE AND account_status = 'active'
     LIMIT 1
@@ -600,6 +600,8 @@ async function publicProfile(env, username) {
       avatar_url: profile.avatar_url,
       cover_url: profile.cover_url,
       bio: profile.bio,
+      website_url: profile.website_url || null,
+      app_url: profile.app_url || null,
       is_verified: Boolean(profile.is_verified),
       created_at: profile.created_at,
       follower_count: Number(counts?.follower_count || 0),
@@ -624,7 +626,8 @@ async function publicProfileVideos(env, username, url) {
   const cursor = parseCursor(url.searchParams.get("cursor"));
   if (cursor === false) return { error: "Invalid cursor", status: 400 };
   const result = await env.DB.prepare(`
-    SELECT id, caption, media_type, media_key, thumbnail_key, view_count, created_at
+    SELECT id, caption, media_type, media_key, thumbnail_key, view_count, created_at,
+      ai_generated_status, fact_check_status, fact_check_reason, fact_check_sources
     FROM videos
     WHERE user_id = ? AND moderation_status = 'approved' AND shadow_hidden = 0
       AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?))
@@ -639,6 +642,10 @@ async function publicProfileVideos(env, username, url) {
     media_url: video.media_key ? url.origin + "/media/" + encodeURIComponent(video.media_key) : null,
     thumbnail_url: video.thumbnail_key ? url.origin + "/media/" + encodeURIComponent(video.thumbnail_key) : null,
     view_count: Number(video.view_count || 0),
+    ai_generated_status: video.ai_generated_status || "not_checked",
+    fact_check_status: video.fact_check_status || "not_checked",
+    fact_check_reason: video.fact_check_reason || null,
+    fact_check_sources: (() => { try { return JSON.parse(video.fact_check_sources || "[]"); } catch { return []; } })(),
     created_at: video.created_at,
   }));
   return {
