@@ -124,6 +124,20 @@ export const cloudflareApi = {
     headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
   }),
 
+  provisionAuth: ({ profile = {}, accessToken }) => {
+    if (!accessToken) throw new Error("A verified Firebase sign-in is required.");
+    return request("/api/auth/provision", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + accessToken },
+      body: JSON.stringify({ profile }),
+    });
+  },
+  getAuthStatus: ({ accessToken }) => {
+    if (!accessToken) throw new Error("A verified Firebase sign-in is required.");
+    return request("/api/me/auth-status", {
+      headers: { Authorization: "Bearer " + accessToken },
+    });
+  },
   getIntegrationStatus: () => request("/api/integrations/status"),
   createLiveKitToken: ({ room, accessToken }) => {
     if (!room) throw new Error("A LiveKit room name is required.");
