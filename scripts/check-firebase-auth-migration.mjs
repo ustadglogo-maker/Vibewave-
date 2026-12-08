@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-const [auth, worker, config, functions, app, packageJson, envExample, cloudflareClient] = await Promise.all([
+const [auth, worker, config, functions, app, packageJson, envExample, cloudflareClient, viteConfig] = await Promise.all([
   readFile('src/lib/auth.js', 'utf8'),
   readFile('cloudflare/worker.js', 'utf8'),
   readFile('wrangler.toml', 'utf8'),
@@ -10,6 +10,7 @@ const [auth, worker, config, functions, app, packageJson, envExample, cloudflare
   readFile('package.json', 'utf8'),
   readFile('.env.example', 'utf8'),
   readFile('src/lib/cloudflare.js', 'utf8'),
+  readFile('vite.config.js', 'utf8'),
 ]);
 
 for (const required of [
@@ -35,7 +36,8 @@ assert.doesNotMatch(functions, /beforeUserCreated|beforeUserSignedIn/, 'Firebase
 assert.doesNotMatch(app, /supabase/i, 'The frontend must not import or call Supabase.');
 assert.doesNotMatch(packageJson, /supabase/i, 'Supabase SDK dependencies must be removed.');
 assert.doesNotMatch(envExample, /supabase/i, 'Supabase environment settings must be removed.');
-assert.doesNotMatch(cloudflareClient, /supabase/i, 'The Cloudflare client must not contain Supabase fallbacks.');
+assert.doesNotMatch(cloudflareClient, /supabase/i, 'The Cloudflare client must not contain legacy data-provider fallbacks.');
+assert.doesNotMatch(viteConfig, /supabase/i, 'The frontend bundler must not contain legacy provider chunks.');
 assert.ok(functions.includes('sign_in_second_factor !== "totp"'), 'Admin claim synchronization must require a completed TOTP sign-in.');
 assert.ok(functions.includes('result.is_admin === true'), 'Admin privileges must come from the Cloudflare Worker result.');
 
