@@ -48,6 +48,11 @@ export const cloudflareApi = {
     xhr.onerror = () => reject(new Error("Network error while uploading media."));
     xhr.send(file);
   }),
+  publishMediaAssets: ({ mediaAssetId, thumbnailAssetId = null, title = "", caption = "", accessToken }) => request("/api/media/publish", {
+    method: "POST",
+    headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
+    body: JSON.stringify({ media_asset_id: mediaAssetId, thumbnail_asset_id: thumbnailAssetId, title, caption }),
+  }),
   getMediaAssetUrl: (assetId) => cloudflareApiUrl() + "/api/media/" + encodeURIComponent(assetId),
   deleteMediaAsset: ({ assetId, accessToken }) => request("/api/media/" + encodeURIComponent(assetId), {
     method: "DELETE",
