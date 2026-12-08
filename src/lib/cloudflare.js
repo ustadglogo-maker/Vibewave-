@@ -28,6 +28,32 @@ async function request(path, options = {}) {
 
 export const cloudflareApi = {
   health: () => request("/health"),
+  uploadMediaAsset: ({ file, accessToken, onProgress }) => new Promise((resolve, reject) => {
+    if (!file) return reject(new Error("Choose a file to upload."));
+    if (!accessToken) return reject(new Error("Sign in before uploading."));
+    const params = new URLSearchParams({ filename: file.name || "upload" });
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", cloudflareApiUrl() + "/api/media/upload?" + params.toString());
+    xhr.setRequestHeader("Authorization", "Bearer " + accessToken);
+    xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+    xhr.upload.onprogress = event => {
+      if (event.lengthComputable && typeof onProgress === "function") onProgress(Math.round(event.loaded / event.total * 100));
+    };
+    xhr.onload = () => {
+      let payload = {};
+      try { payload = JSON.parse(xhr.responseText || "{}"); } catch {}
+      if (xhr.status >= 200 && xhr.status < 300) resolve(payload);
+      else reject(new Error(payload.error || "Media upload failed (" + xhr.status + ")"));
+    };
+    xhr.onerror = () => reject(new Error("Network error while uploading media."));
+    xhr.send(file);
+  }),
+  getMediaAssetUrl: (assetId) => cloudflareApiUrl() + "/api/media/" + encodeURIComponent(assetId),
+  deleteMediaAsset: ({ assetId, accessToken }) => request("/api/media/" + encodeURIComponent(assetId), {
+    method: "DELETE",
+    headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
+  }),
+
   getIntegrationStatus: () => request("/api/integrations/status"),
   createLiveKitToken: ({ room, accessToken }) => {
     if (!room) throw new Error("A LiveKit room name is required.");
