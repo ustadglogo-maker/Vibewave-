@@ -376,8 +376,14 @@ function PublicProfilePage(){
        cloudflareApi.getPublicProfileVideos({username,limit:30})
       ])
       if(!profileResult.profile)throw new Error('Creator profile was not returned.')
-      if(active){setProfile(profileResult.profile);setVideos(videoResult.videos||[]);setLoading(false)}
-      return
+      // D1 may have the creator row before legacy video records have been migrated.
+      // If D1 reports approved posts but returns none, use the existing Supabase
+      // read path rather than showing a misleading empty public profile.
+      const cloudflareVideos=videoResult.videos||[]
+      if(Number(profileResult.profile.video_count||0)===0||cloudflareVideos.length>0){
+       if(active){setProfile(profileResult.profile);setVideos(cloudflareVideos);setLoading(false)}
+       return
+      }
      }catch(cloudflareError){
       // Keep the existing Supabase-backed profile readable while D1 data is being migrated.
      }
