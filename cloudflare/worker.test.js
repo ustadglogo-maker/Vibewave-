@@ -1320,3 +1320,64 @@ test("report submission validates target and stores an open report", async () =>
   } finally { globalThis.fetch = originalFetch; }
 });
 
+
+test("administrator APIs reject Firebase sessions without TOTP assurance", async () => {
+  const { env } = makeEnv();
+  env.FIREBASE_PROJECT_ID = "vibewave-test";
+  const { token, jwk } = await makeVerifiedFirebaseTestToken();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => String(input).includes("securetoken@system.gserviceaccount.com")
+    ? new Response(JSON.stringify({ keys: [jwk] }), { status: 200 })
+    : new Response("unexpected URL", { status: 404 });
+  const admin = { id: "admin-profile", username: "admin", full_name: "Admin", account_status: "active", role: "admin", firebase_uid: "firebase-new-user" };
+  env.DB.prepare = sql => ({ bind: () => ({
+    first: async () => sql.includes("WHERE email =") || sql.includes("WHERE id = ? AND firebase_uid") || sql.includes("role = 'admin'") ? admin : null,
+    run: async () => ({ success: true, meta: { changes: 1 } }),
+    all: async () => ({ results: [] }),
+  }) });
+  try {
+    const response = await worker.fetch(new Request("https://api.test/api/admin/dashboard", {
+      headers: { Origin: "https://vibewave-staging.pages.dev", Authorization: "Bearer " + token },
+    }), env);
+    assert.equal(response.status, 403);
+    assert.match((await response.json()).error, /TOTP/);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("Firebase TOTP admin can read Cloudflare dashboard and write audited feature flags", async () => {
+  const { env } = makeEnv();
+  env.FIREBASE_PROJECT_ID = "vibewave-test";
+  const { token, jwk } = await makeVerifiedFirebaseTestToken({ secondFactor: "totp" });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => String(input).includes("securetoken@system.gserviceaccount.com")
+    ? new Response(JSON.stringify({ keys: [jwk] }), { status: 200 })
+    : new Response("unexpected URL", { status: 404 });
+  const admin = { id: "admin-profile", username: "admin", full_name: "Admin", account_status: "active", role: "admin", firebase_uid: "firebase-new-user" };
+  const writes = [];
+  env.DB.prepare = sql => ({ bind: (...params) => ({
+    first: async () => {
+      if (sql.includes("WHERE email =") || sql.includes("WHERE id = ? AND firebase_uid") || sql.includes("role = 'admin'")) return admin;
+      if (sql.includes("SELECT (SELECT COUNT(*)")) return { total_users: 1, active_users: 1, banned_users: 0, suspended_users: 0, verified_users: 1, videos: 0, pending_videos: 0, live_now: 0, open_reports: 0, pending_withdrawals: 0, subscribers: 0, wallet_funded_minor: 0 };
+      return null;
+    },
+    run: async () => { writes.push({ sql, params }); return { success: true, meta: { changes: 1 } }; },
+    all: async () => ({ results: [] }),
+  }) });
+  try {
+    const headers = { Origin: "https://vibewave-staging.pages.dev", Authorization: "Bearer " + token };
+    const dashboard = await worker.fetch(new Request("https://api.test/api/admin/dashboard", { headers }), env);
+    assert.equal(dashboard.status, 200);
+    assert.equal((await dashboard.json()).total_users, 1);
+
+    const flag = await worker.fetch(new Request("https://api.test/api/admin/feature-flags/feed_enabled", {
+      method: "PUT",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: true, country_codes: ["NG"], reason: "Enable verified feed rollout." }),
+    }), env);
+    assert.equal(flag.status, 200);
+    assert.equal((await flag.json()).success, true);
+    assert.ok(writes.some(entry => entry.sql.includes("INSERT INTO platform_feature_flags")));
+    assert.ok(writes.some(entry => entry.sql.includes("INSERT INTO admin_action_audit")));
+  } finally { globalThis.fetch = originalFetch; }
+});
+
