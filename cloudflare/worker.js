@@ -259,29 +259,32 @@ function parseCursor(raw) {
   return { createdAt, id };
 }
 
-async function publicFeed(env, url) {
+async function publicFeed(env, url, user = null) {
   const limit = boundedLimit(url.searchParams.get("limit"), 20, 50);
   const cursor = parseCursor(url.searchParams.get("cursor"));
   if (cursor === false) return { error: "Invalid cursor", status: 400 };
   const mode = url.searchParams.get("feed_mode") || "for_you";
-  if (mode !== "for_you") {
-    return { error: "Following feed requires an authenticated Cloudflare session and is not enabled yet." , status: 501 };
-  }
+  if (mode !== "for_you" && mode !== "following") return { error: "Invalid feed mode", status: 400 };
+  if (mode === "following" && !user) return { error: "Sign in to view your Following feed", status: 401 };
+  const viewerId = user?.id || "";
+  if (user && !await requireActiveD1User(env, user.id)) return { error: "Active account required", status: 403 };
   const result = await env.DB.prepare(`
     SELECT v.id, v.caption, v.media_type, v.media_key, v.thumbnail_key,
            v.view_count, v.created_at,
            u.id AS creator_id, u.username, u.full_name, u.avatar_url,
            (SELECT COUNT(*) FROM likes l WHERE l.video_id = v.id) AS like_count,
-           (SELECT COUNT(*) FROM comments c WHERE c.video_id = v.id AND c.moderation_status = 'approved') AS comment_count
+           (SELECT COUNT(*) FROM comments c WHERE c.video_id = v.id AND c.moderation_status = 'approved') AS comment_count,
+           EXISTS(SELECT 1 FROM follows f WHERE f.follower_id = ? AND f.followed_id = u.id) AS followed_by_me
     FROM videos v
     JOIN users u ON u.id = v.user_id
     WHERE v.moderation_status = 'approved'
       AND v.shadow_hidden = 0
       AND u.account_status = 'active'
+      AND (? <> 'following' OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id = ? AND f.followed_id = u.id))
       AND (? IS NULL OR v.created_at < ? OR (v.created_at = ? AND v.id < ?))
     ORDER BY v.created_at DESC, v.id DESC
     LIMIT ?
-  `).bind(cursor?.createdAt ?? null, cursor?.createdAt ?? null, cursor?.createdAt ?? null, cursor?.id ?? null, limit).all();
+  `).bind(viewerId, mode, viewerId, cursor?.createdAt ?? null, cursor?.createdAt ?? null, cursor?.createdAt ?? null, cursor?.id ?? null, limit).all();
   const origin = url.origin;
   const data = (result.results || []).map((v) => ({
     id: v.id,
@@ -294,7 +297,7 @@ async function publicFeed(env, url) {
     like_count: v.like_count,
     comment_count: v.comment_count,
     liked_by_me: false,
-    followed_by_me: false,
+    followed_by_me: Boolean(v.followed_by_me),
     creator_id: v.creator_id,
     creator_name: v.full_name || v.username || "VibeWave creator",
     username: v.username,
@@ -501,7 +504,16 @@ export default {
         const result = await env.DB.prepare("SELECT id, name, country, stream_url, tier FROM radio_stations WHERE is_active = 1 ORDER BY name").all();
         return json({ stations: result.results || [] }, 200, origin);
       }
-      if (url.pathname === "/api/feed" && request.method === "GET") { const feed = await publicFeed(env, url); return json(feed, feed.status || 200, origin); }
+      if (url.pathname === "/api/feed" && request.method === "GET") {
+        const mode = url.searchParams.get("feed_mode") || "for_you";
+        let user = null;
+        if (mode === "following") {
+          user = await authenticatedUser(request, env);
+          if (!user) return json({ error: "Sign in to view your Following feed" }, 401, origin);
+        }
+        const feed = await publicFeed(env, url, user);
+        return json(feed, feed.status || 200, origin);
+      }
       const likeMatch = url.pathname.match(/^\/api\/videos\/([^/]+)\/like$/);
       if (likeMatch && request.method === "POST") {
         const user = await authenticatedUser(request, env);
