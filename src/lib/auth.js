@@ -14,7 +14,8 @@ import {
   updatePassword,
   updateProfile,
 } from 'firebase/auth'
-import { firebaseAuth, isFirebaseConfigured } from './firebase'
+import { firebaseAuth, firebaseApp, isFirebaseConfigured } from './firebase'
+import { getFunctions, httpsCallable } from 'firebase/functions'
 import { cloudflareApi } from './cloudflare'
 
 const PENDING_PROFILE_KEY = 'vibewave.firebase.pending-profile.v1'
@@ -63,6 +64,14 @@ function savePendingProfile(email, profile) {
 
 function clearPendingProfile() {
   try { window.localStorage.removeItem(PENDING_PROFILE_KEY) } catch {}
+}
+
+async function syncVibeWaveAdminClaims(user) {
+  if (!firebaseApp) throw new Error('Firebase Functions are not configured.')
+  const functions = getFunctions(firebaseApp, 'us-central1')
+  const syncClaims = httpsCallable(functions, 'syncVibeWaveAdminClaims')
+  await syncClaims()
+  await user.getIdToken(true)
 }
 
 async function provisionVerifiedUser(user) {
@@ -206,6 +215,7 @@ export async function verifyTotp({ code }) {
     const credential = await pendingMfaResolver.resolveSignIn(assertion)
     pendingMfaResolver = null
     await provisionVerifiedUser(credential.user)
+    await syncVibeWaveAdminClaims(credential.user)
     await credential.user.getIdToken(true)
     return { user: credential.user }
   }
@@ -226,6 +236,7 @@ export async function verifyAdminAccess() {
   const status = await getAuthStatus()
   if (!status.is_admin) throw new Error('Admin access denied.')
   if (Number(status.mfa_level || 0) < 2) throw new Error('Complete Firebase authenticator verification before opening the admin panel.')
+  await syncVibeWaveAdminClaims(user)
   return user
 }
 
