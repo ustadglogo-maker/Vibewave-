@@ -187,8 +187,9 @@ async function toggleFollow(env, user, targetUserId) {
 async function toggleSavedVideo(env, user, videoId) {
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(videoId)) return { error: "Invalid video id", status: 400 };
   if (!await requireActiveD1User(env, user.id)) return { error: "Active account required", status: 403 };
-  const video = await env.DB.prepare("SELECT id FROM videos WHERE id = ? AND moderation_status = 'approved' AND shadow_hidden = 0 LIMIT 1").bind(videoId).first();
-  if (!video) return { error: "Video is unavailable", status: 404 };
+  const video = await env.DB.prepare("SELECT id, moderation_status, shadow_hidden FROM videos WHERE id = ? LIMIT 1").bind(videoId).first();
+  if (!video) return { error: "Video not migrated", status: 409 };
+  if (video.moderation_status !== "approved" || Number(video.shadow_hidden) !== 0) return { error: "Video is unavailable", status: 404 };
   const existing = await env.DB.prepare("SELECT id FROM saved_videos WHERE video_id = ? AND user_id = ? LIMIT 1").bind(videoId, user.id).first();
   if (existing) {
     await env.DB.prepare("DELETE FROM saved_videos WHERE video_id = ? AND user_id = ?").bind(videoId, user.id).run();
