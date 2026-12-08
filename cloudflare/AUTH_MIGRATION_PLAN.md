@@ -131,3 +131,16 @@ Important external setup still required before enabling the new frontend in stag
 6. Test an existing Supabase account using the same email: the user will need to establish Firebase credentials (Supabase password hashes cannot be retrieved for direct Firebase password import). The verified Firebase identity must link to the existing VibeWave profile without changing ownership IDs.
 
 The staging frontend has not been intentionally promoted as a Firebase-only release. Production remains unchanged. Do not disable Supabase Auth in the Supabase dashboard or delete `auth.users` until the database migration, Firebase deployment, and account migration are verified.
+
+### Live database checks that block a safe cutover
+
+A read-only check of the connected VibeWave Supabase project found:
+- `public.users` currently contains 2 profiles.
+- `public.users.id` is UUID and has a foreign key to `auth.users.id`.
+- 7 public RLS policies currently depend on `auth.uid()` or Supabase `app_metadata.role`.
+- 14 public SQL functions currently reference `auth.uid()`.
+- The Cloudflare staging D1 database `vibewave-staging` currently has no rows in its `users` table.
+
+This means the existing profile rows and ownership IDs have not yet been migrated into staging D1. The current D1 provision endpoint can create a new UUID when it does not find an email; using that default for an existing Supabase user could create a second identity and orphan old content. Do not use that path for legacy users until a verified cross-database ID lookup/link has been implemented.
+
+A future migration must preserve the existing Supabase UUIDs (or provide a complete, tested mapping) across D1, Supabase tables, foreign keys, RLS policies, and RPC functions. It must also replace admin policies that currently read Supabase `app_metadata.role`; the Firebase database-role blocking function only assigns `role: authenticated` and intentionally never grants VibeWave administrator privileges.
