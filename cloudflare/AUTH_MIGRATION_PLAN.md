@@ -110,3 +110,24 @@ No weak fast hash or low-iteration password scheme will be introduced. Public re
 ## First-party session cookie requirement
 
 The current staging frontend target (`vibewave-staging.pages.dev`) and API Worker (`vibewave-api-staging.chatza.workers.dev`) are on different registrable domains. A Secure, HttpOnly session cookie would therefore be cross-site and may be blocked by browser third-party-cookie protections, even with `SameSite=None`. Production session cutover should wait until the frontend and API can use subdomains of the same user-owned registrable domain, or until a separately reviewed token transport is approved. The user has not purchased a domain yet, so this is intentionally deferred.
+
+## Implementation progress — 2026-12-08
+
+Completed in the staging branch:
+- Browser sign-up/sign-in, Firebase email verification link, password reset request, sign-out, auth-state subscription and session token retrieval now use the Firebase Web SDK in `src/lib/auth.js`.
+- The auth UI no longer requests a six-digit email verification OTP. Firebase's email action link is the verification mechanism.
+- Firebase verified users are provisioned/linked through the Cloudflare `/api/auth/provision` endpoint.
+- Added `GET /api/me/auth-status`; the Worker derives admin status from the D1 `users.role` field and derives MFA level from the verified Firebase ID token's `firebase.sign_in_second_factor` claim. The client cannot set admin status.
+- Admin TOTP enrollment and challenge use Firebase's `TotpMultiFactorGenerator` API. Admin access remains fail-closed unless the Firebase project has Identity Platform TOTP MFA enabled and the token proves a TOTP second factor.
+- The Supabase client no longer persists or refreshes Supabase Auth sessions. It is configured to supply a verified Firebase ID token to Supabase Data API calls.
+- Added Firebase Identity Platform blocking-function source in `functions/index.js` to set only the non-privileged `role: authenticated` claim needed by Supabase's Firebase third-party integration. It does not assign VibeWave admin privileges.
+
+Important external setup still required before enabling the new frontend in staging:
+1. Enable Firebase Authentication with Identity Platform for project `vibewave-b97c1`, enable email/password, enable TOTP MFA, and authorize the staging and production app domains.
+2. Deploy the blocking Firebase functions in `functions/` using an authorized Firebase deployment identity.
+3. In Supabase project `qjlyxztjoiucosucrmeg`, add the Firebase third-party Auth integration for project ID `vibewave-b97c1`.
+4. Resolve the database identity mismatch before allowing Firebase tokens to reach protected Supabase tables. The live schema has `public.users.id` as UUID with a foreign key to `auth.users.id`; Firebase UIDs are not guaranteed to equal those existing UUIDs. The live project currently has 7 public RLS policies and 14 public SQL functions that reference `auth.uid()`. A token-only swap would break ownership checks, user foreign keys, and RPCs. A reviewed mapping migration and profile synchronization path are required.
+5. The Worker currently still accepts Supabase access tokens as a temporary compatibility fallback. Remove that fallback only after the database mapping and all protected API flows pass staging tests.
+6. Test an existing Supabase account using the same email: the user will need to establish Firebase credentials (Supabase password hashes cannot be retrieved for direct Firebase password import). The verified Firebase identity must link to the existing VibeWave profile without changing ownership IDs.
+
+The staging frontend has not been intentionally promoted as a Firebase-only release. Production remains unchanged. Do not disable Supabase Auth in the Supabase dashboard or delete `auth.users` until the database migration, Firebase deployment, and account migration are verified.
