@@ -469,3 +469,33 @@ test("public media requires the video creator account to be active", async () =>
   assert.match(mediaSql, /JOIN users u ON u\.id = v\.user_id/);
   assert.match(mediaSql, /u\.account_status = 'active'/);
 });
+
+
+test("Cloudflare like endpoint requires authentication", async () => {
+  const { env } = makeEnv();
+  const response = await worker.fetch(new Request("https://api.test/api/videos/video-1/like", { method: "POST" }), env);
+  assert.equal(response.status, 401);
+});
+
+test("Cloudflare follow endpoint rejects self-follow before writing", async () => {
+  const { env } = makeEnv();
+  env.DB.prepare = (sql) => ({
+    bind: (...params) => ({
+      first: async () => sql.includes("FROM auth_sessions")
+        ? { id: "user-123", username: "creator", full_name: "Creator", account_status: "active", mfa_level: 1 }
+        : sql.includes("FROM users") ? { id: params[0] } : null,
+      run: async () => ({ success: true }),
+    }),
+  });
+  const response = await worker.fetch(new Request("https://api.test/api/users/user-123/follow", {
+    method: "POST", headers: { Cookie: "vw_session=abcdefghijklmnopqrstuvwxyz1234567890ABCDEFG" },
+  }), env);
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /cannot follow yourself/i);
+});
+
+test("Cloudflare social-state endpoint requires authentication", async () => {
+  const { env } = makeEnv();
+  const response = await worker.fetch(new Request("https://api.test/api/me/social-state?video_ids=video-1"), env);
+  assert.equal(response.status, 401);
+});
