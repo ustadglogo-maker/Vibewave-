@@ -48,8 +48,11 @@ jobs:
         if: ${{ (github.ref == 'refs/heads/cloudflare-migration' || github.ref == 'refs/heads/firebase-auth-migration-staging') && env.CLOUDFLARE_API_TOKEN != '' }}
         run: npm run test:staging
       - name: Deploy Cloudflare Pages staging preview
-        if: ${{ (github.ref == 'refs/heads/cloudflare-migration' || github.ref == 'refs/heads/firebase-auth-migration-staging') && env.CLOUDFLARE_API_TOKEN != '' }}
+        if: ${{ (github.ref == 'refs/heads/cloudflare-migration' || github.ref == 'refs/heads/firebase-auth-migration-staging') && env.CLOUDFLARE_API_TOKEN != '' && vars.VIBEWAVE_FIREBASE_AUTH_READY == 'true' }}
         run: npx --yes wrangler@4 pages deploy dist --project-name=vibewave-staging --branch=firebase-auth-migration-staging
+      - name: Hold staging frontend deployment until Firebase and Supabase identity setup is verified
+        if: ${{ (github.ref == 'refs/heads/cloudflare-migration' || github.ref == 'refs/heads/firebase-auth-migration-staging') && env.CLOUDFLARE_API_TOKEN != '' && vars.VIBEWAVE_FIREBASE_AUTH_READY != 'true' }}
+        run: echo 'Staging frontend deployment is intentionally held. Set repository variable VIBEWAVE_FIREBASE_AUTH_READY=true only after Firebase Identity Platform, Firebase blocking functions, Supabase Firebase integration, and the user-ID/RLS mapping migration have been verified.'
       - name: Explain skipped staging deployment
         if: ${{ (github.ref == 'refs/heads/cloudflare-migration' || github.ref == 'refs/heads/firebase-auth-migration-staging') && env.CLOUDFLARE_API_TOKEN == '' }}
         run: echo 'Build and tests passed; add CLOUDFLARE_API_TOKEN to enable staging deployments.'
