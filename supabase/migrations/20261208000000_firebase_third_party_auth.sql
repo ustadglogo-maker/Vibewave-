@@ -92,7 +92,15 @@ as $function$
   select
     public.vw_is_vibewave_firebase_jwt()
     and p_username is not null
-    and lower(trim(p_username)) ~ '^[a-z0-9_]{3,24}
+    and length(trim(p_username)) between 3 and 24
+    and trim(p_username) !~ '[^a-z0-9_]'
+    and not exists (
+      select 1
+      from public.users u
+      where lower(u.username) = lower(trim(p_username))
+        and lower(coalesce(u.email, '')) <> lower(auth.jwt()->>'email')
+    );
+$function$;
 -- using the UUID returned by the trusted Cloudflare D1 provisioning endpoint.
 create or replace function public.vw_link_firebase_profile(
   p_profile_id uuid,
