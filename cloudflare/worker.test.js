@@ -983,7 +983,9 @@ test("verified Firebase account can create a least-privilege D1 profile", async 
     assert.ok(insert);
     assert.match(insert.sql, /firebase_uid/);
     assert.match(insert.sql, /is_verified/);
-    assert.equal(insert.params[8], "Nigeria" === insert.params[8] ? insert.params[8] : insert.params[8]);
+    assert.equal(insert.params[5], "Nigeria");
+    assert.equal(insert.params[6], "Lagos");
+    assert.equal(insert.params[9], "firebase-new-user");
   } finally {
     globalThis.fetch = originalFetch;
   }
