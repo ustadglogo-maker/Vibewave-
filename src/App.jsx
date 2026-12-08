@@ -453,7 +453,7 @@ function AuthPage(){
     setBusy(true)
     try{
       await requestPasswordReset({email,redirectTo:VIBEWAVE_AUTH_REDIRECT})
-      setMsg('If this email belongs to an account, a password reset link has been sent.')
+      setMsg('If this email belongs to an account, VibeWave accepted the password-reset request. This does not confirm delivery. Check your inbox and spam folder; if no message arrives, the email sender configuration needs attention.')
     }catch(err){setMsg(err.message||'Could not request a password reset.')}
     finally{setBusy(false)}
   }
