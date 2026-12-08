@@ -668,7 +668,7 @@ async function publicProfileVideos(env, username, url) {
   const cursor = parseCursor(url.searchParams.get("cursor"));
   if (cursor === false) return { error: "Invalid cursor", status: 400 };
   const result = await env.DB.prepare(`
-    SELECT id, caption, media_type, media_key, thumbnail_key, view_count, created_at,
+    SELECT id, caption, media_type, media_key, thumbnail_key, view_count, created_at, is_sensitive,
       ai_generated_status, fact_check_status, fact_check_reason, fact_check_sources
     FROM videos
     WHERE user_id = ? AND moderation_status = 'approved' AND shadow_hidden = 0
@@ -684,6 +684,7 @@ async function publicProfileVideos(env, username, url) {
     media_url: video.media_key ? url.origin + "/media/" + encodeURIComponent(video.media_key) : null,
     thumbnail_url: video.thumbnail_key ? url.origin + "/media/" + encodeURIComponent(video.thumbnail_key) : null,
     view_count: Number(video.view_count || 0),
+    is_sensitive: Boolean(video.is_sensitive),
     ai_generated_status: video.ai_generated_status || "not_checked",
     fact_check_status: video.fact_check_status || "not_checked",
     fact_check_reason: video.fact_check_reason || null,
