@@ -318,10 +318,8 @@ test("AI post analysis requires an authenticated active account", async () => {
   assert.equal(response.status, 401);
 });
 
-test("AI media analysis only accepts the signed-in creator's Supabase upload", async () => {
+test("AI media analysis reports unavailable until a supported media model is configured", async () => {
   const { env } = makeEnv();
-  env.OPENAI_API_KEY = "test-ai-key";
-  env.SUPABASE_URL = "https://project.example.test";
   env.DB.prepare = (sql) => ({
     bind: () => ({
       first: async () => sql.includes("FROM auth_sessions")
@@ -329,37 +327,20 @@ test("AI media analysis only accepts the signed-in creator's Supabase upload", a
         : { ok: 1 },
     }),
   });
-  const originalFetch = globalThis.fetch;
-  let moderationCalls = 0;
-  globalThis.fetch = async (url, options) => {
-    moderationCalls += 1;
-    assert.equal(String(url), "https://api.openai.com/v1/moderations");
-    const body = JSON.parse(options.body);
-    assert.equal(body.model, "omni-moderation-latest");
-    assert.ok(body.input[0].image_url.url.includes("/storage/v1/object/sign/"));
-    return new Response(JSON.stringify({ results: [{ flagged: true, categories: { "violence/graphic": true }, category_scores: { "violence/graphic": 0.98 } }] }), {
-      status: 200, headers: { "Content-Type": "application/json" },
-    });
-  };
-  try {
-    const response = await worker.fetch(new Request("https://api.test/api/content/analyze", {
-      method: "POST",
-      headers: {
-        Origin: "https://cloudflare-migration.vibewave-staging.pages.dev",
-        Cookie: "vw_session=abcdefghijklmnopqrstuvwxyz1234567890ABCDEFG",
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ media_url: "https://project.example.test/storage/v1/object/sign/vibewave-videos/user-123/photo.jpg?token=signed-token" }),
-    }), env);
-    assert.equal(response.status, 200);
-    const body = await response.json();
-    assert.equal(body.published, true);
-    assert.equal(body.is_sensitive, true);
-    assert.equal(body.media_analysis_status, "completed");
-    assert.equal(moderationCalls, 1);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+  const response = await worker.fetch(new Request("https://api.test/api/content/analyze", {
+    method: "POST",
+    headers: {
+      Origin: "https://cloudflare-migration.vibewave-staging.pages.dev",
+      Cookie: "vw_session=abcdefghijklmnopqrstuvwxyz1234567890ABCDEFG",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ media_url: "https://project.example.test/storage/v1/object/sign/vibewave-videos/user-123/photo.jpg?token=signed-token" }),
+  }), env);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.published, true);
+  assert.equal(body.is_sensitive, false);
+  assert.equal(body.media_analysis_status, "unavailable");
 });
 
 test("AI media analysis rejects external image URLs without fetching them", async () => {
@@ -639,15 +620,7 @@ test("public media requires the video creator account to be active", async () =>
 
 test("Cloudflare comment creation publishes immediately while AI screening runs in background", async () => {
   const { env } = makeEnv();
-  env.OPENAI_API_KEY = "test-ai-key";
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = async (url, options) => {
-    assert.equal(String(url), "https://api.openai.com/v1/moderations");
-    assert.match(options.headers.Authorization, /^Bearer test-ai-key$/);
-    return new Response(JSON.stringify({ results: [{ flagged: false, categories: { harassment: false, violence: false } }] }), {
-      status: 200, headers: { "Content-Type": "application/json" },
-    });
-  };
+  env.AI = { run: async () => ({ response: "safe" }) };
   const writes = [];
   env.DB.prepare = (sql) => ({
     bind: (...params) => ({
@@ -660,7 +633,7 @@ test("Cloudflare comment creation publishes immediately while AI screening runs 
       run: async () => { writes.push({ sql, params }); return { success: true }; },
     }),
   });
-  try {
+  {
     const response = await worker.fetch(new Request("https://api.test/api/videos/video-1/comments", {
       method: "POST",
       headers: {
@@ -679,8 +652,6 @@ test("Cloudflare comment creation publishes immediately while AI screening runs 
     assert.ok(insert);
     assert.ok(insert.sql.includes("ai_moderation_status"));
     assert.ok(insert.sql.includes("'approved'"));
-  } finally {
-    globalThis.fetch = originalFetch;
   }
 });
 
