@@ -118,64 +118,26 @@ test("LiveKit token is signed for the authenticated user and requested room", as
   assert.equal(body.token.includes("test-secret-value"), false);
 });
 
-test("LiveKit accepts a valid signed Supabase user token and checks account status", async () => {
+test("LiveKit rejects legacy Supabase JWTs after the Firebase-only auth cutover", async () => {
   const { env } = makeEnv();
   env.LIVEKIT_API_KEY = "test-key";
   env.LIVEKIT_API_SECRET = "test-secret-value";
   env.LIVEKIT_URL = "wss://livekit.example.test";
-  env.SUPABASE_URL = "https://project.example.test";
-  env.SUPABASE_ANON_KEY = "public-anon-key";
-  const keyPair = await crypto.subtle.generateKey(
-    { name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"],
-  );
-  const jwk = { ...(await crypto.subtle.exportKey("jwk", keyPair.publicKey)), kid: "test-kid", use: "sig" };
-  const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
-  const header = encode({ alg: "ES256", typ: "JWT", kid: "test-kid" });
-  const claims = encode({
-    iss: env.SUPABASE_URL + "/auth/v1",
-    aud: "authenticated",
-    role: "authenticated",
-    sub: "user-123",
-    exp: Math.floor(Date.now() / 1000) + 300,
-    aal: "aal1",
-  });
-  const unsigned = header + "." + claims;
-  const signature = await crypto.subtle.sign(
-    { name: "ECDSA", hash: "SHA-256" }, keyPair.privateKey, new TextEncoder().encode(unsigned),
-  );
-  const token = unsigned + "." + Buffer.from(signature).toString("base64url");
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = async input => {
-    const url = String(input);
-    if (url.includes("/.well-known/jwks.json")) {
-      return new Response(JSON.stringify({ keys: [jwk] }), { status: 200 });
-    }
-    if (url.includes("/rest/v1/users")) {
-      return new Response(JSON.stringify([{
-        id: "user-123", username: "creator", full_name: "Creator", account_status: "active",
-      }]), { status: 200 });
-    }
-    return new Response("unexpected URL", { status: 404 });
-  };
-  try {
-    const response = await worker.fetch(new Request("https://api.test/api/livekit/token", {
-      method: "POST",
-      headers: {
-        Origin: "https://cloudflare-migration.vibewave-staging.pages.dev",
-        Authorization: "Bearer " + token,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ room: "signed-user-room" }),
-    }), env);
-    assert.equal(response.status, 200);
-    const body = await response.json();
-    const payloadPart = body.token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-    const liveKitClaims = JSON.parse(atob(payloadPart));
-    assert.equal(liveKitClaims.sub, "user-123");
-    assert.equal(liveKitClaims.video.room, "signed-user-room");
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+  const token = [
+    Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url"),
+    Buffer.from(JSON.stringify({ iss: "https://legacy.example.test/auth/v1", aud: "authenticated", role: "authenticated", sub: "legacy-user", exp: Math.floor(Date.now() / 1000) + 300 })).toString("base64url"),
+    "legacy-signature",
+  ].join(".");
+  const response = await worker.fetch(new Request("https://api.test/api/livekit/token", {
+    method: "POST",
+    headers: {
+      Origin: "https://cloudflare-migration.vibewave-staging.pages.dev",
+      Authorization: "Bearer " + token,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ room: "legacy-user-room" }),
+  }), env);
+  assert.equal(response.status, 401);
 });
 
 test("LiveKit token endpoint reports missing credentials without leaking details", async () => {
@@ -334,7 +296,7 @@ test("AI media analysis reports unavailable until a supported media model is con
       Cookie: "vw_session=abcdefghijklmnopqrstuvwxyz1234567890ABCDEFG",
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ media_url: "https://project.example.test/storage/v1/object/sign/vibewave-videos/user-123/photo.jpg?token=signed-token" }),
+    body: JSON.stringify({ media_url: "https://media.example.test/private/vibewave-videos/user-123/photo.jpg?token=signed-token" }),
   }), env);
   assert.equal(response.status, 200);
   const body = await response.json();
@@ -346,7 +308,6 @@ test("AI media analysis reports unavailable until a supported media model is con
 test("AI media analysis rejects external image URLs without fetching them", async () => {
   const { env } = makeEnv();
   env.OPENAI_API_KEY = "test-ai-key";
-  env.SUPABASE_URL = "https://project.example.test";
   env.DB.prepare = (sql) => ({
     bind: () => ({
       first: async () => sql.includes("FROM auth_sessions")
@@ -999,14 +960,11 @@ test("verified Firebase account can create a least-privilege D1 profile", async 
   const { env } = makeEnv();
   env.FIREBASE_PROJECT_ID = "vibewave-test";
   env.SUPABASE_URL = "https://project.example.test";
-  env.SUPABASE_ANON_KEY = "test-anon-key";
   const { token, jwk } = await makeVerifiedFirebaseTestToken();
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async input => {
     const url = String(input);
     if (url.includes("securetoken@system.gserviceaccount.com")) return new Response(JSON.stringify({ keys: [jwk] }), { status: 200 });
-    if (url.includes("/rest/v1/rpc/vw_lookup_firebase_profile")) return new Response("null", { status: 200 });
-    if (url.includes("/rest/v1/rpc/vw_check_firebase_username")) return new Response("true", { status: 200 });
     return new Response("unexpected URL", { status: 404 });
   };
   let created = null;
@@ -1059,53 +1017,40 @@ test("verified Firebase account can create a least-privilege D1 profile", async 
   }
 });
 
-test("Firebase provisioning preserves an existing Supabase UUID and profile details", async () => {
+test("Firebase provisioning reuses a Cloudflare D1 profile without elevating its role", async () => {
   const { env } = makeEnv();
   env.FIREBASE_PROJECT_ID = "vibewave-test";
-  env.SUPABASE_URL = "https://project.example.test";
-  env.SUPABASE_ANON_KEY = "test-anon-key";
-  const legacyId = "11111111-2222-4333-8444-555555555555";
-  const legacyProfile = {
-    id: legacyId,
-    username: "legacy_creator",
-    full_name: "Legacy Creator",
+  const existing = {
+    id: "11111111-2222-4333-8444-555555555555",
     email: "new@example.test",
+    username: "existing_creator",
+    full_name: "Existing Creator",
     phone: "+2348000000000",
     country: "Nigeria",
     city: "Port Harcourt",
     date_of_birth: "1995-02-03",
     gender: "Prefer not to say",
-    is_verified: true,
     account_status: "active",
-    is_admin: true,
+    firebase_uid: null,
+    role: "user",
   };
   const { token, jwk } = await makeVerifiedFirebaseTestToken();
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async input => {
-    const url = String(input);
-    if (url.includes("securetoken@system.gserviceaccount.com")) return new Response(JSON.stringify({ keys: [jwk] }), { status: 200 });
-    if (url.includes("/rest/v1/rpc/vw_lookup_firebase_profile")) return new Response(JSON.stringify(legacyProfile), { status: 200 });
-    if (url.includes("/rest/v1/rpc/vw_check_firebase_username")) return new Response("true", { status: 200 });
+    if (String(input).includes("securetoken@system.gserviceaccount.com")) return new Response(JSON.stringify({ keys: [jwk] }), { status: 200 });
     return new Response("unexpected URL", { status: 404 });
   };
-  let created = null;
-  let insertParams = null;
+  const writes = [];
   env.DB.prepare = sql => ({
     bind: (...params) => ({
       first: async () => {
-        if (sql.includes("WHERE email = ?")) return null;
-        if (sql.includes("WHERE id = ? LIMIT 1")) return created;
+        if (sql.includes("WHERE email = ?")) return { ...existing };
+        if (sql.includes("WHERE id = ? AND firebase_uid = ?")) return existing.firebase_uid === params[1] ? { ...existing } : null;
         return null;
       },
       run: async () => {
-        if (sql.includes("INSERT INTO users")) {
-          insertParams = params;
-          created = {
-            id: params[0], email: params[1], username: params[2], full_name: params[3],
-            phone: params[4], country: params[5], city: params[6], date_of_birth: params[7],
-            gender: params[8], account_status: "active", firebase_uid: params[9],
-          };
-        }
+        writes.push({ sql, params });
+        if (sql.includes("UPDATE users SET firebase_uid")) existing.firebase_uid = params[0];
         return { success: true };
       },
     }),
@@ -1118,17 +1063,19 @@ test("Firebase provisioning preserves an existing Supabase UUID and profile deta
         Authorization: "Bearer " + token,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ profile: { username: "different_input", fullName: "Do Not Overwrite" } }),
+      body: JSON.stringify({ profile: { username: "attacker_input", fullName: "Do Not Overwrite", role: "admin", is_admin: true } }),
     }), env);
     assert.equal(response.status, 200);
     const body = await response.json();
-    assert.equal(body.user.id, legacyId);
-    assert.equal(body.user.username, "legacy_creator");
-    assert.equal(body.user.full_name, "Legacy Creator");
-    assert.equal(insertParams[0], legacyId);
-    assert.equal(insertParams[5], "Nigeria");
-    assert.equal(insertParams[6], "Port Harcourt");
-    assert.equal(insertParams[10], "admin");
+    assert.equal(body.user.id, existing.id);
+    assert.equal(body.user.username, "existing_creator");
+    assert.equal(body.user.full_name, "Existing Creator");
+    assert.equal(body.user.city, "Port Harcourt");
+    assert.equal(body.user.is_verified, true);
+    assert.equal(Object.hasOwn(body.user, "role"), false);
+    assert.equal(existing.role, "user");
+    assert.ok(writes.some(entry => entry.sql.includes("UPDATE users SET firebase_uid") && entry.params[0] === "firebase-new-user"));
+    assert.equal(writes.some(entry => entry.sql.includes("INSERT INTO users")), false);
   } finally {
     globalThis.fetch = originalFetch;
   }
