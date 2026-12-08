@@ -196,6 +196,8 @@ test("public feed SQL only uses the currently deployed comments columns", async 
   const sql = calls.find((value) => value.includes("FROM videos v"));
   assert.ok(sql, "feed SELECT should be issued");
   assert.match(sql, /FROM comments c WHERE c\.video_id = v\.id AND c\.moderation_status = 'approved'/);
+  assert.match(sql, /v\.is_sensitive/);
+  assert.doesNotMatch(sql, /wallet_balance|available_balance|total_earnings|wallet_funded/);
 });
 
 
@@ -311,7 +313,7 @@ test("public profile query exposes only public profile fields", async () => {
   const profileSql = calls.find((sql) => sql.includes("FROM users"));
   assert.ok(profileSql);
   assert.match(profileSql, /username, full_name, avatar_url, cover_url, bio, website_url, app_url, is_verified/);
-  assert.doesNotMatch(profileSql, /email|phone|date_of_birth|password_hash/);
+  assert.doesNotMatch(profileSql, /email|phone|date_of_birth|password_hash|wallet_balance|available_balance|total_earnings/);
 });
 
 test("public profile videos are restricted to approved non-hidden posts", async () => {
@@ -322,6 +324,8 @@ test("public profile videos are restricted to approved non-hidden posts", async 
   assert.ok(videoSql);
   assert.match(videoSql, /moderation_status = 'approved'/);
   assert.match(videoSql, /shadow_hidden = 0/);
+  assert.match(videoSql, /is_sensitive/);
+  assert.doesNotMatch(videoSql, /wallet_balance|available_balance|total_earnings/);
 });
 
 test("following feed requires an authenticated Cloudflare session", async () => {
