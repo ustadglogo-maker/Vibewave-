@@ -1,8 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, useRef } from 'react'
 import { Link, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { signUpWithEmail, signInWithEmail, verifyEmailSignup, resendSignupEmail, requestPasswordReset, updateAccountPassword, signOut, sendPhoneOtp, verifyPhoneOtp, verifyAdminAccess, enrollAdminTotp, verifyTotp, getSession, onAuthStateChange, getUser, getAuthStatus } from './lib/auth'
-import { supabase } from './lib/supabase'
-import { cloudflareApi, cloudflarePublicReadsEnabled } from './lib/cloudflare'
+import { cloudflareApi } from './lib/cloudflare'
 import { COUNTRIES, getSelectedCountry, normalizePhoneForCountry } from './lib/countries'
 import { Activity, AudioLines, Bell, CheckCircle2, ChevronRight, CircleUserRound, Clapperboard, Coins, Compass, CreditCard, Crown, Download, Flag, Globe2, Headphones, Heart, Home, ImagePlus, Lock, Menu, MessageCircle, Mic, Music2, Pause, Play, Plus, Radio, Scissors, Search, Settings, ShieldCheck, SkipForward, Sparkles, Sticker, Trash2, TrendingUp, Upload, Video, Volume2, Wallet, WandSparkles, X, Zap } from 'lucide-react'
 
