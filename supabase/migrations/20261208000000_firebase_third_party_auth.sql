@@ -131,7 +131,14 @@ begin
 
     update public.users
       set firebase_uid = v_uid,
-          is_verified = true
+          is_verified = true,
+          username = coalesce(nullif(username, ''), nullif(lower(trim(coalesce(p_username, ''))), '')),
+          full_name = coalesce(nullif(full_name, ''), nullif(trim(coalesce(p_full_name, '')), '')),
+          phone = coalesce(phone, nullif(trim(coalesce(p_phone, '')), '')),
+          country = coalesce(country, nullif(trim(coalesce(p_country, '')), '')),
+          city = coalesce(city, nullif(trim(coalesce(p_city, '')), '')),
+          date_of_birth = coalesce(date_of_birth, p_date_of_birth),
+          gender = coalesce(nullif(gender, ''), nullif(trim(coalesce(p_gender, '')), ''))
     where id = v_existing_id
       and (firebase_uid is null or firebase_uid = v_uid)
     returning id into v_result;
