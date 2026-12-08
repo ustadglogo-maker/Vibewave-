@@ -804,9 +804,9 @@ async function publishMediaAssets(env, user, input) {
   const isImage = media.content_type.startsWith("image/");
   if (!isImage && !media.content_type.startsWith("video/")) return { error: "Only image and video files can be published as posts.", status: 415 };
   const id = crypto.randomUUID();
-  await env.DB.prepare("INSERT INTO videos (id, user_id, media_key, media_type, thumbnail_key, caption, title, moderation_status, shadow_hidden) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0)")
+  await env.DB.prepare("INSERT INTO videos (id, user_id, media_key, media_type, thumbnail_key, caption, title, moderation_status, shadow_hidden) VALUES (?, ?, ?, ?, ?, ?, ?, 'approved', 0)")
     .bind(id, user.id, media.object_key, isImage ? "image" : "video", thumbnail?.object_key || null, caption, title || caption || "VibeWave post").run();
-  return { video: { id, title: title || caption || "VibeWave post", caption, media_type: isImage ? "image" : "video", moderation_status: "pending" }, message: "Your post has been uploaded and sent for review." };
+  return { video: { id, title: title || caption || "VibeWave post", caption, media_type: isImage ? "image" : "video", moderation_status: "approved" }, message: "Your post is published." };
 }
 
 async function getOwnedMediaAsset(env, user, assetId, request) {
