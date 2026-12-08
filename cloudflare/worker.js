@@ -391,8 +391,8 @@ async function analyzePostContent(env, content) {
       "fact_check_status must be one of: likely_false, potential_misinformation, supported, mixed, unverified.",
       "Use likely_false only when at least two credible independent sources directly contradict the central factual claim. Use potential_misinformation only when credible evidence shows materially misleading framing but certainty is incomplete. Use supported only when credible sources support the central claim. Use mixed when significant claims conflict. Use unverified when there are no checkable factual claims or evidence is insufficient.",
       "Do not treat opinion, satire, fiction, personal experience, predictions, or questions as fake news. Do not infer falsehood from lack of search results. Never invent sources. Provide at most five source objects with title and url. Keep fact_check_reason under 500 characters.",
-      "Post text:\\n" + content,
-    ].join("\\n\\n");
+      "Post text:\n" + content,
+    ].join("\n\n");
     const response = await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
       headers: { Authorization: "Bearer " + env.OPENAI_API_KEY, "Content-Type": "application/json" },
@@ -400,8 +400,8 @@ async function analyzePostContent(env, content) {
     });
     if (!response.ok) throw new Error("AI analysis service returned " + response.status);
     const payload = await response.json();
-    const output = typeof payload.output_text === "string" ? payload.output_text : (payload.output || []).filter((item) => item.type === "message").flatMap((item) => item.content || []).filter((part) => part.type === "output_text").map((part) => part.text || "").join("\\n");
-    const jsonText = output.match(/\\{[\\s\\S]*\\}/)?.[0];
+    const output = typeof payload.output_text === "string" ? payload.output_text : (payload.output || []).filter((item) => item.type === "message").flatMap((item) => item.content || []).filter((part) => part.type === "output_text").map((part) => part.text || "").join("\n");
+    const jsonText = output.match(/\{[\s\S]*\}/)?.[0];
     if (!jsonText) throw new Error("AI analysis returned no structured result");
     const result = JSON.parse(jsonText);
     const aiAllowed = ["likely_ai", "likely_human", "uncertain"];
