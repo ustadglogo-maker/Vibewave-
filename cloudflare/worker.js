@@ -911,6 +911,12 @@ async function getOwnedMediaAsset(env, user, assetId, request) {
     "content-disposition": "inline; filename=\"" + safeName + "\"",
     "accept-ranges": "bytes", "cache-control": "private, no-store", "x-content-type-options": "nosniff",
   });
+  const mediaOrigin = request.headers.get("Origin");
+  if (isAllowedOrigin(mediaOrigin)) {
+    headers.set("access-control-allow-origin", mediaOrigin);
+    headers.set("access-control-allow-credentials", "true");
+    headers.set("vary", "Origin");
+  }
   if (rangeHeader) {
     const match = rangeHeader.match(/^bytes=(\d*)-(\d*)$/);
     if (!match) return { error: "Invalid byte range", status: 416 };
