@@ -14,8 +14,8 @@ This inventory was extracted from the current JavaScript/JSX files under `src/`.
 | For You feed | `GET /api/feed?feed_mode=for_you` | Wired when the Cloudflare public-read flag is enabled |
 | Public video comments | `GET /api/videos/:videoId/comments` | Wired for comment reads |
 | Active radio stations | `GET /api/radio/stations` | Wired for station listing / next-station playback |
-
-The Worker also implements public profile and profile-video routes, but the current frontend still obtains profile data through Supabase. These endpoints are available in the API, not yet a frontend migration.
+| Public creator profile | `GET /api/profiles/:username` | Wired for shareable public profile pages when Cloudflare public reads are enabled; Supabase fallback remains during D1 rollout |
+| Approved creator posts | `GET /api/profiles/:username/videos` | Wired for public profile post listing when Cloudflare public reads are enabled; Supabase fallback remains during D1 rollout |
 
 ## Supabase RPC dependencies still present
 
