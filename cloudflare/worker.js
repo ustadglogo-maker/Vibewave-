@@ -1145,35 +1145,6 @@ export default {
           },
         }, 200, origin);
       }
-      if (url.pathname === "/api/internal/firebase-claims" && request.method === "POST") {
-        const expectedSecret = env.FIREBASE_ADMIN_CLAIM_SECRET;
-        const suppliedSecret = request.headers.get("x-vw-claim-secret") || "";
-        const suppliedBytes = new TextEncoder().encode(suppliedSecret);
-        const expectedBytes = new TextEncoder().encode(expectedSecret || "");
-        let secretDifference = suppliedBytes.length ^ expectedBytes.length;
-        for (let i = 0; i < Math.max(suppliedBytes.length, expectedBytes.length); i++) {
-          secretDifference |= (suppliedBytes[i] || 0) ^ (expectedBytes[i] || 0);
-        }
-        if (!expectedSecret || secretDifference !== 0) {
-          return json({ error: "Forbidden" }, 403, origin);
-        }
-        let input;
-        try {
-          const raw = await request.text();
-          if (raw.length > 1024) return json({ error: "Request is too large." }, 413, origin);
-          input = JSON.parse(raw || "{}");
-        } catch {
-          return json({ error: "Invalid JSON request." }, 400, origin);
-        }
-        const uid = typeof input.uid === "string" ? input.uid : "";
-        if (!/^[A-Za-z0-9:_-]{1,128}$/.test(uid)) {
-          return json({ error: "Invalid Firebase user ID." }, 400, origin);
-        }
-        const admin = await env.DB.prepare(
-          "SELECT id FROM users WHERE firebase_uid = ? AND role = 'admin' AND account_status = 'active' LIMIT 1"
-        ).bind(uid).first();
-        return json({ is_admin: Boolean(admin) }, 200, origin);
-      }
       if (url.pathname === "/api/me/auth-status" && request.method === "GET") {
         const user = await authenticatedUser(request, env);
         if (!user || user.account_status !== "active") {
