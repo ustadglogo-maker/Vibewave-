@@ -72,10 +72,10 @@ export const cloudflareApi = {
     if (cursor) params.set("cursor", cursor);
     return request(`/api/videos/${encodeURIComponent(videoId)}/comments?${params.toString()}`);
   },
-  getFeed: ({ limit = 20, cursor = null, feedMode = "for_you" } = {}) => {
+  getFeed: ({ limit = 20, cursor = null, feedMode = "for_you", accessToken } = {}) => {
     const params = new URLSearchParams({ limit: String(limit), feed_mode: feedMode });
     if (cursor) params.set("cursor", cursor);
-    return request(`/api/feed?${params.toString()}`);
+    return request(`/api/feed?${params.toString()}`, { headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {} });
   },
 };
 
