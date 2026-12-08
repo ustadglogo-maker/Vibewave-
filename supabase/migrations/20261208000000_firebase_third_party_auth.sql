@@ -62,7 +62,12 @@ begin
     'date_of_birth', u.date_of_birth,
     'gender', u.gender,
     'is_verified', u.is_verified,
-    'account_status', u.account_status
+    'account_status', u.account_status,
+    'is_admin', exists (
+      select 1 from auth.users au
+      where lower(au.email) = v_email
+        and coalesce(au.raw_app_meta_data->>'role', '') = 'admin'
+    )
   )
   into v_profile
   from public.users u
