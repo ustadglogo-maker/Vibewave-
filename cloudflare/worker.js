@@ -316,10 +316,23 @@ async function publicFeed(env, url, user = null) {
 }
 
 
-async function runAiModeration(env, targetType, targetId, content) {
+async function createUserNotification(env, userId, type, title, message, targetType = null, targetId = null) {
+  if (!userId) return;
+  await env.DB.prepare("INSERT INTO user_notifications (id, user_id, notification_type, title, message, target_type, target_id) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), userId, type, title, message, targetType, targetId).run();
+}
+
+function moderationMessageForLabels(labels = []) {
+  const reasons = { harassment: "it may target or intimidate another person", hate: "it may contain hateful or discriminatory language", violence: "it may describe or encourage violence", sexual: "it may contain sexual content", self_harm: "it may promote or describe self-harm", illicit: "it may promote illegal activity" };
+  const found = [...new Set(labels.map(label => reasons[label]).filter(Boolean))];
+  return "Your post is still published, but our safety check flagged it because " + (found.join(" and ") || "some content may not follow our Community Guidelines") + ". Please review and edit it if needed. If you think this is a mistake, contact support.";
+}
+
+async function runAiModeration(env, targetType, targetId, content, userId = null) {
   if (!env.OPENAI_API_KEY) {
-    return { status: "unavailable", flagged: true, reason: "AI screening is temporarily unavailable. Your submission has not been published and is awaiting review.", labels: ["ai_unavailable"] };
-  }
+    const message = "We could not complete the automatic safety check right now. Your post is still published. Please make sure it follows the VibeWave Community Guidelines.";
+    await createUserNotification(env, userId, "content_check_unavailable", "A note about your post", message, targetType, targetId);
+    return { status: "unavailable", flagged: false, reason: message, labels: ["ai_unavailable"] };
+n  }
   try {
     const response = await fetch("https://api.openai.com/v1/moderations", {
       method: "POST",
@@ -337,7 +350,7 @@ async function runAiModeration(env, targetType, targetId, content) {
     const review = {
       status: result.flagged ? "flagged" : "passed",
       flagged: result.flagged,
-      reason: result.flagged ? "AI detected potentially unsafe content: " + (labels.join(", ") || "policy review") : "AI safety screening passed. Content is eligible for immediate publication.",
+      reason: result.flagged ? moderationMessageForLabels(labels) : "Safety check completed.",
       labels,
     };
     await env.DB.prepare(`
@@ -353,9 +366,12 @@ async function runAiModeration(env, targetType, targetId, content) {
       labels.join(",") || (result.flagged ? "flagged" : "clear"),
       result.flagged ? "admin_alert_remove_review" : "screened_clear",
     ).run();
+    if (result.flagged) await createUserNotification(env, userId, "content_flagged", "Please review your post", review.reason, targetType, targetId);
     return review;
   } catch {
-    return { status: "unavailable", flagged: true, reason: "AI screening could not be completed. Your submission has not been published and is awaiting review.", labels: ["ai_check_failed"] };
+    const message = "We could not complete the automatic safety check. Your post is still published. Please make sure it follows the VibeWave Community Guidelines.";
+    await createUserNotification(env, userId, "content_check_unavailable", "A note about your post", message, targetType, targetId).catch(() => {});
+    return { status: "unavailable", flagged: false, reason: message, labels: ["ai_check_failed"] };
   }
 }
 
@@ -496,7 +512,7 @@ async function createVideoComment(env, user, videoId, body, ctx) {
   `).bind(id, videoId, user.id, text).run();
   let screenStatus = "not_run";
   const screen = async () => {
-    const ai = await runAiModeration(env, "comment", id, text);
+    const ai = await runAiModeration(env, "comment", id, text, user.id);
     screenStatus = ai.status;
     await env.DB.prepare(`
       UPDATE comments SET ai_moderation_status = ?, ai_moderation_reason = ?,
