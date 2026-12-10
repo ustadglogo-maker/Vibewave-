@@ -268,36 +268,6 @@ async function submitUserReport(env, user, input) {
   return { accepted: true, report_id: id, status: 201 };
 }
 
-async function createLiveKitToken(env, user, room) {
-  const now = Math.floor(Date.now() / 1000);
-  const header = base64Url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
-  const payload = base64Url(JSON.stringify({
-    iss: env.LIVEKIT_API_KEY,
-    sub: user.id,
-    name: user.full_name || user.username || "VibeWave user",
-    nbf: now - 5,
-    iat: now,
-    exp: now + 600,
-    video: {
-      roomJoin: true,
-      room,
-      canPublish: true,
-      canSubscribe: true,
-      canPublishData: true,
-    },
-  }));
-  const unsigned = header + "." + payload;
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(env.LIVEKIT_API_SECRET),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(unsigned));
-  return unsigned + "." + base64Url(new Uint8Array(signature));
-}
-
 function boundedLimit(raw, fallback, maximum) {
   const parsed = Number.parseInt(raw || String(fallback), 10);
   return Number.isFinite(parsed) ? Math.min(Math.max(parsed, 1), maximum) : fallback;
