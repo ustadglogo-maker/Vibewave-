@@ -34,16 +34,16 @@ jobs:
         run: npm run build
         env:
           VITE_CLOUDFLARE_API_URL: 'https://vibewave-api-staging.chatza.workers.dev'
-      - name: Build staging frontend with Firebase Auth and Cloudflare API
+      - name: Build staging frontend with Firebase Auth and same-origin Cloudflare API proxy
         if: ${{ github.ref == 'refs/heads/firebase-auth-migration-staging' }}
         run: npm run build
         env:
-          VITE_CLOUDFLARE_API_URL: 'https://vibewave-api-staging.chatza.workers.dev'
-      - name: Verify staging frontend API isolation
+          VITE_CLOUDFLARE_API_URL: 'same-origin'
+      - name: Verify staging frontend uses same-origin API proxy
         if: ${{ github.ref == 'refs/heads/firebase-auth-migration-staging' }}
         run: npm run test:frontend-api
         env:
-          VITE_CLOUDFLARE_API_URL: 'https://vibewave-api-staging.chatza.workers.dev'
+          VITE_CLOUDFLARE_API_URL: 'same-origin'
       - name: Upload Cloudflare-enabled staging frontend artifact
         if: ${{ github.ref == 'refs/heads/firebase-auth-migration-staging' }}
         uses: actions/upload-artifact@v5
