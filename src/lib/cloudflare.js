@@ -154,11 +154,20 @@ export const cloudflareApi = {
     });
   },
   getIntegrationStatus: () => request("/api/integrations/status"),
-  createLiveKitToken: ({ room, accessToken }) => {
+  createLiveKitToken: ({ room, mode = "join", accessToken }) => {
     if (!room) throw new Error("A LiveKit room name is required.");
+    if (!accessToken) throw new Error("Sign in before joining a live room.");
     return request("/api/livekit/token", {
       method: "POST",
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+      headers: { Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({ room, mode }),
+    });
+  },
+  endLiveKitRoom: ({ room, accessToken }) => {
+    if (!room || !accessToken) throw new Error("A signed-in host and room are required.");
+    return request("/api/livekit/end", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${accessToken}` },
       body: JSON.stringify({ room }),
     });
   },
