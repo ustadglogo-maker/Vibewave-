@@ -14,12 +14,12 @@ function walk(directory) {
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
     const full = path.join(directory, entry.name);
     if (entry.isDirectory()) walk(full);
-    else if (/\\.m?js$/i.test(entry.name)) files.push(full);
+    else if (/\.m?js$/i.test(entry.name)) files.push(full);
   }
 }
 walk(root);
 
-const bundle = files.map(file => fs.readFileSync(file, "utf8")).join("\\n");
+const bundle = files.map(file => fs.readFileSync(file, "utf8")).join("\n");
 if (!bundle.includes(expected)) {
   throw new Error(`Built JavaScript does not contain the configured API URL: ${expected}`);
 }
@@ -29,7 +29,7 @@ const knownApiHosts = [
   "https://vibewave-api-staging.chatza.workers.dev",
 ];
 const present = knownApiHosts.filter(host => bundle.includes(host));
-if (present.length !== 1 || present[0] !== expected.replace(/\\/$/, "")) {
+if (present.length !== 1 || present[0] !== expected.replace(/\/$/, "")) {
   throw new Error(`API environment mismatch. Expected only ${expected}; found: ${present.join(", ") || "no known VibeWave API host"}`);
 }
 
