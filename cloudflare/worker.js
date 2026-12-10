@@ -1139,7 +1139,7 @@ export default {
       if (url.pathname === "/api/integrations/status" && request.method === "GET") {
         return json({
           integrations: {
-            livekit: { configured: Boolean(env.LIVEKIT_API_KEY && env.LIVEKIT_API_SECRET && env.LIVEKIT_URL) },
+            livekit: { configured: false, status: "not_implemented", reason: "Host authorization, room ownership, participant roles, moderation and abuse controls are not complete." },
             email: { configured: Boolean(env.RESEND_API_KEY && env.RESEND_FROM_EMAIL) },
             ai: { configured: Boolean(env.AI && typeof env.AI.run === "function"), provider: "cloudflare_workers_ai", model: "@cf/meta/llama-guard-3-8b" },
             payments: { configured: false, status: "not_implemented", provider: "flutterwave_and_google_play_billing" },
@@ -1219,27 +1219,10 @@ export default {
       }
       if (url.pathname === "/api/livekit/token" && request.method === "POST") {
         if (!isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required." }, 403, origin);
-        if (!env.LIVEKIT_API_KEY || !env.LIVEKIT_API_SECRET || !env.LIVEKIT_URL) {
-          return json({ error: "LiveKit is not configured on this environment." }, 503, origin);
-        }
-        const user = await authenticatedUser(request, env);
-        if (!user || user.account_status !== "active") {
-          return json({ error: "Sign in with an active VibeWave account to join a live room." }, 401, origin);
-        }
-        let input;
-        try {
-          const raw = await request.text();
-          if (raw.length > 2048) return json({ error: "Request is too large." }, 413, origin);
-          input = JSON.parse(raw || "{}");
-        } catch {
-          return json({ error: "Invalid JSON request." }, 400, origin);
-        }
-        const room = typeof input.room === "string" ? input.room.trim() : "";
-        if (!/^[a-zA-Z0-9_-]{3,64}$/.test(room)) {
-          return json({ error: "Room name must be 3–64 letters, numbers, underscores or hyphens." }, 400, origin);
-        }
-        const token = await createLiveKitToken(env, user, room);
-        return json({ token, server_url: env.LIVEKIT_URL, expires_in: 600 }, 200, origin);
+        return json({
+          error: "Live video is temporarily unavailable while room ownership, host and participant permissions, moderation and abuse protections are completed.",
+          code: "LIVEKIT_NOT_IMPLEMENTED",
+        }, 503, origin);
       }
       if (url.pathname === "/api/public/settings" && request.method === "GET") {
         const result = await env.DB.prepare("SELECT setting_key, setting_value FROM platform_settings WHERE setting_key IN (?, ?, ?, ?, ?, ?, ?)").bind(...PUBLIC_SETTING_KEYS).all();
