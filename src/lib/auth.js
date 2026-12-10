@@ -70,7 +70,6 @@ function clearPendingProfile() {
 const provisioningByUid = new Map()
 
 async function provisionVerifiedUserOnce(user) {
-  await reload(user)
   if (!user.emailVerified) {
     throw new Error('Verify your email using the link we sent before continuing.')
   }
@@ -121,9 +120,9 @@ function wrapUser(user) {
 
 async function makeSession(user) {
   if (!user) return null
-  await reload(user)
   if (user.emailVerified && !storedProfileId(user)) {
-    await provisionVerifiedUser(user)
+    await reload(user)
+    if (user.emailVerified) await provisionVerifiedUser(user)
   }
   return { user: wrapUser(user), access_token: await user.getIdToken() }
 }
@@ -194,6 +193,7 @@ export async function verifyEmailSignup({ email }) {
   if (!user || normalizedEmail(user.email) !== normalizedEmail(email)) {
     throw new Error('Sign in with the email address you registered, then open its verification link.')
   }
+  await reload(user)
   const result = await provisionVerifiedUser(user)
   return { user, profile: result }
 }
@@ -265,9 +265,8 @@ export async function verifyTotp({ code }) {
 export async function getAuthStatus() {
   const user = auth().currentUser
   if (!user) throw new Error('Sign in required.')
-  await reload(user)
   if (!user.emailVerified) throw new Error('Verify your email address first.')
-  return cloudflareApi.getAuthStatus({ accessToken: await user.getIdToken(true) })
+  return cloudflareApi.getAuthStatus({ accessToken: await user.getIdToken() })
 }
 
 export async function verifyAdminAccess() {
