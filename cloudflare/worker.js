@@ -1451,6 +1451,91 @@ export default {
         const result = await submitUserReport(env, user, input);
         return json(result, result.status || 200, origin);
       }
+      if (url.pathname === "/api/me/chats" && request.method === "GET") {
+        const user = await authenticatedUser(request, env);
+        if (!user) return json({ error: "Sign in to view your chats." }, 401, origin);
+        const chats = await env.DB.prepare(`
+          SELECT c.id, c.title, c.is_group, c.created_at,
+            other.id AS other_user_id, other.username AS other_username, other.full_name AS other_full_name,
+            (SELECT m.body FROM chat_messages m WHERE m.chat_id = c.id AND m.deleted_at IS NULL ORDER BY m.created_at DESC LIMIT 1) AS last_message,
+            (SELECT m.created_at FROM chat_messages m WHERE m.chat_id = c.id AND m.deleted_at IS NULL ORDER BY m.created_at DESC LIMIT 1) AS last_message_at
+          FROM chat_members mine
+          JOIN chats c ON c.id = mine.chat_id
+          LEFT JOIN chat_members theirs ON theirs.chat_id = c.id AND theirs.user_id <> mine.user_id
+          LEFT JOIN users other ON other.id = theirs.user_id AND other.account_status = 'active'
+          WHERE mine.user_id = ?
+          ORDER BY COALESCE(last_message_at, c.created_at) DESC
+          LIMIT 100
+        `).bind(user.id).all();
+        return json({ chats: chats.results || [] }, 200, origin);
+      }
+      if (url.pathname === "/api/chats" && request.method === "POST") {
+        if (!isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required." }, 403, origin);
+        const user = await authenticatedUser(request, env);
+        if (!user) return json({ error: "Sign in to start a chat." }, 401, origin);
+        let input;
+        try {
+          const raw = await request.text();
+          if (raw.length > 4096) return json({ error: "Request is too large." }, 413, origin);
+          input = JSON.parse(raw || "{}");
+        } catch { return json({ error: "Invalid JSON request." }, 400, origin); }
+        const username = String(input.username || "").trim().toLowerCase();
+        if (!/^[a-z0-9_]{3,24}$/.test(username)) return json({ error: "Enter a valid VibeWave username." }, 400, origin);
+        const recipient = await env.DB.prepare("SELECT id, username, full_name FROM users WHERE username = ? COLLATE NOCASE AND account_status = 'active' LIMIT 1").bind(username).first();
+        if (!recipient) return json({ error: "No active VibeWave account was found for that username." }, 404, origin);
+        if (recipient.id === user.id) return json({ error: "You cannot start a chat with yourself." }, 400, origin);
+        const existing = await env.DB.prepare(`
+          SELECT c.id FROM chats c
+          JOIN chat_members mine ON mine.chat_id = c.id AND mine.user_id = ?
+          JOIN chat_members theirs ON theirs.chat_id = c.id AND theirs.user_id = ?
+          WHERE c.is_group = 0
+            AND (SELECT COUNT(*) FROM chat_members cm WHERE cm.chat_id = c.id) = 2
+          ORDER BY c.created_at DESC LIMIT 1
+        `).bind(user.id, recipient.id).first();
+        if (existing) return json({ chat: { id: existing.id, other_user_id: recipient.id, other_username: recipient.username, other_full_name: recipient.full_name }, created: false }, 200, origin);
+        const chatId = crypto.randomUUID();
+        await env.DB.prepare("INSERT INTO chats (id, title, is_group, created_by) VALUES (?, NULL, 0, ?)").bind(chatId, user.id).run();
+        await env.DB.prepare("INSERT INTO chat_members (chat_id, user_id, role) VALUES (?, ?, 'member'), (?, ?, 'member')").bind(chatId, user.id, chatId, recipient.id).run();
+        return json({ chat: { id: chatId, other_user_id: recipient.id, other_username: recipient.username, other_full_name: recipient.full_name }, created: true }, 201, origin);
+      }
+      const chatMessagesMatch = url.pathname.match(/^\/api\/chats\/([a-f0-9-]{36})\/messages$/i);
+      if (chatMessagesMatch && request.method === "GET") {
+        const user = await authenticatedUser(request, env);
+        if (!user) return json({ error: "Sign in to read messages." }, 401, origin);
+        const member = await env.DB.prepare("SELECT 1 AS ok FROM chat_members WHERE chat_id = ? AND user_id = ? LIMIT 1").bind(chatMessagesMatch[1], user.id).first();
+        if (!member) return json({ error: "Chat not found." }, 404, origin);
+        const rawLimit = Number(url.searchParams.get("limit") || 50);
+        const limit = Number.isFinite(rawLimit) ? Math.min(100, Math.max(1, Math.floor(rawLimit))) : 50;
+        const messages = await env.DB.prepare(`
+          SELECT m.id, m.body, m.message_type, m.created_at, m.sender_id,
+                 u.username AS sender_username, u.full_name AS sender_full_name
+          FROM chat_messages m
+          LEFT JOIN users u ON u.id = m.sender_id
+          WHERE m.chat_id = ? AND m.deleted_at IS NULL
+          ORDER BY m.created_at DESC LIMIT ?
+        `).bind(chatMessagesMatch[1], limit).all();
+        return json({ messages: (messages.results || []).reverse() }, 200, origin);
+      }
+      if (chatMessagesMatch && request.method === "POST") {
+        if (!isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required." }, 403, origin);
+        const user = await authenticatedUser(request, env);
+        if (!user) return json({ error: "Sign in to send messages." }, 401, origin);
+        const member = await env.DB.prepare("SELECT 1 AS ok FROM chat_members WHERE chat_id = ? AND user_id = ? LIMIT 1").bind(chatMessagesMatch[1], user.id).first();
+        if (!member) return json({ error: "Chat not found." }, 404, origin);
+        let input;
+        try {
+          const raw = await request.text();
+          if (raw.length > 8192) return json({ error: "Message is too large." }, 413, origin);
+          input = JSON.parse(raw || "{}");
+        } catch { return json({ error: "Invalid JSON request." }, 400, origin); }
+        const body = typeof input.body === "string" ? input.body.trim() : "";
+        if (!body || body.length > 4000) return json({ error: "Messages must contain 1–4,000 characters." }, 400, origin);
+        const messageId = crypto.randomUUID();
+        await env.DB.prepare("INSERT INTO chat_messages (id, chat_id, sender_id, body, message_type) VALUES (?, ?, ?, ?, 'text')").bind(messageId, chatMessagesMatch[1], user.id, body).run();
+        const recipient = await env.DB.prepare("SELECT user_id FROM chat_members WHERE chat_id = ? AND user_id <> ? LIMIT 1").bind(chatMessagesMatch[1], user.id).first();
+        if (recipient?.user_id) await createUserNotification(env, recipient.user_id, "new_chat_message", "New message", "You received a new VibeWave message.", "chat", chatMessagesMatch[1]).catch(() => {});
+        return json({ message: { id: messageId, chat_id: chatMessagesMatch[1], sender_id: user.id, body, message_type: "text", created_at: new Date().toISOString() } }, 201, origin);
+      }
       if (url.pathname === "/api/me/profile" && request.method === "GET") {
         const user = await authenticatedUser(request, env);
         if (!user) return json({ error: "Sign in to view your profile." }, 401, origin);
