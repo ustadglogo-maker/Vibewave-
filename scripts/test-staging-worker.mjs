@@ -18,8 +18,6 @@ await check("/api/integrations/status", 200, (body) =>
   ["livekit", "email", "ai", "payments"].every((name) =>
     typeof body.integrations?.[name]?.configured === "boolean"
   ) &&
-  body.integrations.ai.provider === "cloudflare_workers_ai" &&
-  body.integrations.ai.model === "@cf/meta/llama-guard-3-8b" &&
   body.integrations.livekit.configured === true &&
   body.integrations.ai.provider === "cloudflare_workers_ai" &&
   body.integrations.ai.model === "@cf/meta/llama-guard-3-8b" &&
