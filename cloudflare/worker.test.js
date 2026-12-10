@@ -39,8 +39,21 @@ test("Cloudflare Workers AI binding is reported as the moderation provider", asy
   assert.equal(body.integrations.livekit.configured, true);
   assert.equal(body.integrations.email.configured, true);
   assert.equal(body.integrations.payments.configured, false);
+  assert.equal(body.integrations.payments.status, "not_implemented");
+  assert.equal(body.integrations.payments.provider, "flutterwave_and_google_play_billing");
   assert.equal(JSON.stringify(body).includes("test-livekit-secret"), false);
   assert.equal(JSON.stringify(body).includes("test-resend-secret"), false);
+});
+
+test("payment credentials never imply checkout is ready before payment workflows exist", async () => {
+  const { env } = makeEnv();
+  env.PAYSTACK_SECRET_KEY = "legacy-key";
+  env.STRIPE_SECRET_KEY = "legacy-key";
+  env.FLUTTERWAVE_SECRET_KEY = "future-key";
+  const response = await worker.fetch(new Request("https://api.test/api/integrations/status"), env);
+  const body = await response.json();
+  assert.equal(body.integrations.payments.configured, false);
+  assert.equal(body.integrations.payments.status, "not_implemented");
 });
 
 test("OpenAI keys do not falsely report Cloudflare Workers AI as configured", async () => {
