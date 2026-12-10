@@ -24,12 +24,28 @@ jobs:
       - run: npm install --include=optional
       - name: Ensure the Linux Rollup binary is installed
         run: npm install --no-save --include=optional @rollup/rollup-linux-x64-gnu@$(node -p "require('./node_modules/rollup/package.json').version")
-      - run: npm run build
-      - name: Build staging frontend with Firebase Auth and Cloudflare API
+      - name: Build production frontend
+        if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}
+        run: npm run build
+        env:
+          VITE_CLOUDFLARE_API_URL: 'https://vibewave-api.chatza.workers.dev'
+      - name: Build migration preview frontend
+        if: ${{ github.ref == 'refs/heads/cloudflare-migration' }}
         run: npm run build
         env:
           VITE_CLOUDFLARE_API_URL: 'https://vibewave-api-staging.chatza.workers.dev'
+      - name: Build staging frontend with Firebase Auth and Cloudflare API
+        if: ${{ github.ref == 'refs/heads/firebase-auth-migration-staging' }}
+        run: npm run build
+        env:
+          VITE_CLOUDFLARE_API_URL: 'https://vibewave-api-staging.chatza.workers.dev'
+      - name: Verify staging frontend API isolation
+        if: ${{ github.ref == 'refs/heads/firebase-auth-migration-staging' }}
+        run: npm run test:frontend-api
+        env:
+          VITE_CLOUDFLARE_API_URL: 'https://vibewave-api-staging.chatza.workers.dev'
       - name: Upload Cloudflare-enabled staging frontend artifact
+        if: ${{ github.ref == 'refs/heads/firebase-auth-migration-staging' }}
         uses: actions/upload-artifact@v5
         with:
           name: vibewave-cloudflare-staging-frontend
