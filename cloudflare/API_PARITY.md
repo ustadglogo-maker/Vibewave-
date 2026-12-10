@@ -8,7 +8,7 @@ The frontend uses Firebase Authentication for identity and Cloudflare APIs for a
 |---|---|---|
 | Health | GET /health | Public |
 | Public settings | GET /api/public/settings | Public allowlist |
-| Radio catalogue | GET /api/radio/stations | Public active stations |
+| Radio catalogue (station genre and plan tier) | GET /api/radio/stations | Public active stations |
 | For You / Following feed | GET /api/feed | Following requires Firebase token |
 | Public creator profile | GET /api/profiles/:username | Public allowlist |
 | Public creator videos | GET /api/profiles/:username/videos | Approved media only |
