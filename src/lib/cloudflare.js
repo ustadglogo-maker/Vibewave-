@@ -1,7 +1,16 @@
-const DEFAULT_API_URL = "https://vibewave-api.chatza.workers.dev";
+const DEFAULT_DEV_API_URL = "https://vibewave-api-staging.chatza.workers.dev";
 
-export const cloudflareApiUrl = () =>
-  (import.meta.env.VITE_CLOUDFLARE_API_URL || DEFAULT_API_URL).replace(/\/$/, "");
+export const cloudflareApiUrl = () => {
+  const configured = String(import.meta.env.VITE_CLOUDFLARE_API_URL || "").trim();
+  const apiUrl = configured || (import.meta.env.DEV ? DEFAULT_DEV_API_URL : "");
+  if (!apiUrl) {
+    throw new Error("VibeWave API URL is missing from this build. Configure VITE_CLOUDFLARE_API_URL for the correct environment.");
+  }
+  if (!/^https:\/\//i.test(apiUrl)) {
+    throw new Error("VibeWave API URL must use HTTPS.");
+  }
+  return apiUrl.replace(/\/$/, "");
+};
 
 async function request(path, options = {}) {
   const response = await fetch(`${cloudflareApiUrl()}${path}`, {
