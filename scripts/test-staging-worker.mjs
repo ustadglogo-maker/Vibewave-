@@ -25,7 +25,7 @@ await check("/api/integrations/status", 200, (body) =>
 const liveKitProbe = await fetch(new URL("/api/livekit/token", base), {
   method: "POST",
   headers: {
-    Origin: process.env.VIBEWAVE_STAGING_ORIGIN || "https://cloudflare-migration.vibewave-staging.pages.dev",
+    Origin: process.env.VIBEWAVE_STAGING_ORIGIN || "https://firebase-auth-migration-stag.vibewave-staging.pages.dev",
     "Content-Type": "application/json",
   },
   body: JSON.stringify({ room: "staging-smoke-room" }),
@@ -49,7 +49,7 @@ await check("/api/profiles/does-not-exist-vw-smoke/videos", 404, (body) => body.
 await check("/api/videos/bad!/comments", 400, (body) => body.error === "Invalid video id");
 await check("/media/vw-staging-smoke-missing-object", 404, (body) => body.error === "Media not found");
 
-const stagingOrigin = process.env.VIBEWAVE_STAGING_ORIGIN || "https://cloudflare-migration.vibewave-staging.pages.dev";
+const stagingOrigin = process.env.VIBEWAVE_STAGING_ORIGIN || "https://firebase-auth-migration-stag.vibewave-staging.pages.dev";
 const preflight = await fetch(new URL("/api/feed", base), {
   method: "OPTIONS",
   headers: { Origin: stagingOrigin, "Access-Control-Request-Method": "GET" },
@@ -71,7 +71,40 @@ if (liveKitPreflight.status !== 204 ||
     liveKitPreflight.headers.get("access-control-allow-credentials") !== "true") {
   throw new Error(`LiveKit CORS preflight failed: HTTP ${liveKitPreflight.status}`);
 }
+
 console.log("PASS LiveKit authorization CORS preflight");
+
+// Exercise the exact Firebase-auth staging origin and provisioning route.
+// This unauthenticated POST must return a CORS-readable 401, not a browser
+// network/CORS failure; a real Firebase ID token is intentionally not used here.
+const authProvisionPreflight = await fetch(new URL("/api/auth/provision", base), {
+  method: "OPTIONS",
+  headers: {
+    Origin: stagingOrigin,
+    "Access-Control-Request-Method": "POST",
+    "Access-Control-Request-Headers": "authorization,content-type",
+  },
+});
+const authAllowedHeaders = authProvisionPreflight.headers.get("access-control-allow-headers") || "";
+if (authProvisionPreflight.status !== 204 ||
+    authProvisionPreflight.headers.get("access-control-allow-origin") !== stagingOrigin ||
+    !/authorization/i.test(authAllowedHeaders) ||
+    !/content-type/i.test(authAllowedHeaders)) {
+  throw new Error(`Firebase provision CORS preflight failed: HTTP ${authProvisionPreflight.status}; allow-origin=${authProvisionPreflight.headers.get("access-control-allow-origin")}; allow-headers=${authAllowedHeaders}`);
+}
+const authProvisionProbe = await fetch(new URL("/api/auth/provision", base), {
+  method: "POST",
+  headers: { Origin: stagingOrigin, "Content-Type": "application/json" },
+  body: JSON.stringify({ profile: {} }),
+});
+const authProvisionBody = await authProvisionProbe.json().catch(() => ({}));
+if (authProvisionProbe.status !== 401 ||
+    authProvisionBody.error !== "A verified Firebase sign-in is required." ||
+    authProvisionProbe.headers.get("access-control-allow-origin") !== stagingOrigin) {
+  throw new Error(`Firebase provision unauthenticated probe failed: HTTP ${authProvisionProbe.status}; CORS=${authProvisionProbe.headers.get("access-control-allow-origin")}; body=${JSON.stringify(authProvisionBody)}`);
+}
+console.log("PASS Firebase auth provisioning CORS preflight and unauthenticated response");
+
 
 
 const rejectedOrigin = "https://vibewave-staging.pages.dev.attacker.example";
