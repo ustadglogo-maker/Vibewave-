@@ -47,4 +47,4 @@ assert.doesNotMatch(envExample, /supabase/i, 'Supabase environment settings must
 assert.doesNotMatch(cloudflareClient, /supabase/i, 'The Cloudflare client must not contain legacy data-provider fallbacks.');
 assert.doesNotMatch(viteConfig, /supabase/i, 'The frontend bundler must not contain legacy provider chunks.');
 
-console.log('Firebase Authentication + Cloudflare-only provisioning checks passed.');
+console.log('Firebase Authentication + Cloudflare-only cutover checks passed.');
