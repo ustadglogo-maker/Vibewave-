@@ -259,7 +259,7 @@ export const cloudflareApi = {
   saveAdminStation: ({ station, accessToken }) => request("/api/admin/radio/stations", {
     method: station?.id ? "PUT" : "POST",
     headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
-    body: JSON.stringify({ station_id: station?.id || null, name: station?.name, country: station?.country, stream_url: station?.stream_url, tier: station?.tier, is_active: station?.is_active === true, reason: station?.reason }),
+    body: JSON.stringify({ station_id: station?.id || null, name: station?.name, country: station?.country, stream_url: station?.stream_url, tier: station?.tier, genre: station?.genre || null, is_active: station?.is_active === true, reason: station?.reason }),
   }),
   getAdminReports: ({ status = "open", accessToken }) => request("/api/admin/reports?status=" + encodeURIComponent(status), {
     headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},

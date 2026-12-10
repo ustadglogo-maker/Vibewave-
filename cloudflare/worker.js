@@ -585,7 +585,7 @@ async function adminSaveSetting(env, admin, key, input) {
 }
 
 async function adminListStations(env) {
-  const result = await env.DB.prepare("SELECT id, name, country, stream_url, tier, is_active FROM radio_stations ORDER BY COALESCE(country,''), name LIMIT 1000").all();
+  const result = await env.DB.prepare("SELECT id, name, country, stream_url, tier, genre, is_active FROM radio_stations ORDER BY COALESCE(country,''), name LIMIT 1000").all();
   return { stations: (result.results || []).map(row => ({ ...row, is_active: Boolean(row.is_active) })) };
 }
 
@@ -594,6 +594,7 @@ async function adminSaveStation(env, admin, input) {
   const stream = typeof input?.stream_url === "string" ? input.stream_url.trim() : "";
   const country = typeof input?.country === "string" ? input.country.trim().slice(0, 80) : "";
   const tier = String(input?.tier || "free");
+  const genre = typeof input?.genre === "string" ? input.genre.trim().slice(0, 60) : "";
   const reason = typeof input?.reason === "string" ? input.reason.trim() : "";
   if (name.length < 2 || name.length > 120) return { error: "Enter a station name between 2 and 120 characters.", status: 400 };
   try { const parsed = new URL(stream); if (!["http:","https:"].includes(parsed.protocol)) throw new Error(); } catch { return { error: "Enter a valid HTTP or HTTPS stream URL.", status: 400 }; }
@@ -603,12 +604,12 @@ async function adminSaveStation(env, admin, input) {
   let id = input.station_id ? String(input.station_id) : crypto.randomUUID();
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) return { error: "Invalid station ID.", status: 400 };
   if (input.station_id) {
-    const result = await env.DB.prepare("UPDATE radio_stations SET name = ?, country = ?, stream_url = ?, tier = ?, is_active = ? WHERE id = ?").bind(name, country || null, stream, tier, active, id).run();
+    const result = await env.DB.prepare("UPDATE radio_stations SET name = ?, country = ?, stream_url = ?, tier = ?, genre = ?, is_active = ? WHERE id = ?").bind(name, country || null, stream, tier, genre || null, active, id).run();
     if (Number(result.meta?.changes ?? result.changes ?? 0) !== 1) return { error: "Station not found.", status: 404 };
   } else {
-    await env.DB.prepare("INSERT INTO radio_stations (id, name, country, stream_url, tier, is_active) VALUES (?, ?, ?, ?, ?, ?)").bind(id, name, country || null, stream, tier, active).run();
+    await env.DB.prepare("INSERT INTO radio_stations (id, name, country, stream_url, tier, genre, is_active) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(id, name, country || null, stream, tier, genre || null, active).run();
   }
-  await writeAdminAudit(env, admin, input.station_id ? "station_updated" : "station_created", "station", id, reason, { name, country, tier, is_active: Boolean(active) });
+  await writeAdminAudit(env, admin, input.station_id ? "station_updated" : "station_created", "station", id, reason, { name, country, tier, genre: genre || null, is_active: Boolean(active) });
   return { success: true, station_id: id };
 }
 
@@ -1250,7 +1251,7 @@ export default {
         return json({ settings }, 200, origin);
       }
       if (url.pathname === "/api/radio/stations" && request.method === "GET") {
-        const result = await env.DB.prepare("SELECT id, name, country, stream_url, tier FROM radio_stations WHERE is_active = 1 ORDER BY name").all();
+        const result = await env.DB.prepare("SELECT id, name, country, stream_url, tier, genre FROM radio_stations WHERE is_active = 1 ORDER BY name").all();
         return json({ stations: result.results || [] }, 200, origin);
       }
       if (url.pathname === "/api/feed" && request.method === "GET") {

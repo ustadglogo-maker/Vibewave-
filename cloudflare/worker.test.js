@@ -1351,6 +1351,22 @@ test("Firebase TOTP admin can read Cloudflare dashboard and write audited featur
     assert.equal((await flag.json()).success, true);
     assert.ok(writes.some(entry => entry.sql.includes("INSERT INTO platform_feature_flags")));
     assert.ok(writes.some(entry => entry.sql.includes("INSERT INTO admin_action_audit")));
+    const station = await worker.fetch(new Request("https://api.test/api/admin/radio/stations", {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "VibeWave FM - Afrobeats",
+        country: "Nigeria",
+        stream_url: "https://radio.example.test/afrobeats",
+        tier: "free",
+        genre: "Afrobeats",
+        is_active: true,
+        reason: "Preserve existing radio catalogue during Cloudflare migration.",
+      }),
+    }), env);
+    assert.equal(station.status, 200);
+    assert.equal((await station.json()).success, true);
+    assert.ok(writes.some(entry => entry.sql.includes("INSERT INTO radio_stations") && entry.params.includes("Afrobeats")));
   } finally { globalThis.fetch = originalFetch; }
 });
 
