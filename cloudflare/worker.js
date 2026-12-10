@@ -1518,7 +1518,7 @@ export default {
           website_url: profile.website_url || null, app_url: profile.app_url || null,
           presence_visibility: profile.presence_visibility || "everyone", is_verified: Boolean(profile.is_verified), created_at: profile.created_at,
           followers: Number(counts?.followers || 0), following: Number(counts?.following || 0),
-          likes: Number(counts?.likes || 0), presence_visibility: "everyone"
+          likes: Number(counts?.likes || 0)
         } }, 200, origin);
       }
       if (url.pathname === "/api/me/profile" && request.method === "PATCH") {
