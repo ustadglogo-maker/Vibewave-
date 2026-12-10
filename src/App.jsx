@@ -231,12 +231,12 @@ function LivePage(){
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div><p className="font-semibold">Live video and audio</p><p className="mt-1 text-xs text-zinc-400">LiveKit powers real-time rooms. Your VibeWave account is used to authorize room access.</p></div>
-          <span className={`rounded-full px-3 py-1 text-xs font-semibold ${connected?'bg-green-500/15 text-green-300':'bg-white/10 text-zinc-300'}`}>{connected?'CONNECTED':checking?'CHECKING':liveKitConfigured?'READY TO CONNECT':'NOT CONFIGURED'}</span>
+          <span className={`rounded-full px-3 py-1 text-xs font-semibold ${connected?'bg-green-500/15 text-green-300':'bg-white/10 text-zinc-300'}`}>{connected?'CONNECTED':checking?'CHECKING':liveKitConfigured?'READY TO CONNECT':'NOT IMPLEMENTED'}</span>
         </div>
         <label className="block text-sm text-zinc-300">Room name
           <input value={roomName} onChange={event=>setRoomName(event.target.value)} disabled={connected||joining} maxLength={64} className="mt-2 w-full rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-white outline-none focus:border-purple-400" placeholder="vibewave-live"/>
         </label>
-        {!liveKitConfigured&&<div className="rounded-xl border border-yellow-500/20 bg-yellow-500/5 p-3 text-sm text-yellow-100">LiveKit credentials are not configured for this environment yet. Add the required Cloudflare secrets and LIVEKIT_URL before joining.</div>}
+        {!liveKitConfigured&&<div className="rounded-xl border border-yellow-500/20 bg-yellow-500/5 p-3 text-sm text-yellow-100">Live video is not available yet. Room ownership, host and guest permissions, moderation and abuse protections must be completed before anyone can join.</div>}
         <div ref={videoGridRef} className="grid min-h-64 grid-cols-1 gap-3 overflow-hidden rounded-2xl border border-white/10 bg-black/50 p-2 sm:grid-cols-2"/>
         {connected&&<div className="text-xs text-zinc-400">{participants} participant{participants===1?'':'s'} in this room</div>}
         <div className="flex flex-wrap gap-2">
@@ -664,7 +664,7 @@ function IntegrationStatusPanel(){
   }
   useEffect(()=>{load()},[])
   const providers=[
-    {key:'livekit',name:'LiveKit video and audio',bindings:['LIVEKIT_API_KEY','LIVEKIT_API_SECRET','LIVEKIT_URL'],purpose:'Live rooms, camera, microphone and participant media'},
+    {key:'livekit',name:'LiveKit video and audio',bindings:[],purpose:'Live rooms are not enabled until room ownership, host/guest roles, participant permissions, moderation and abuse protections are implemented.'},
     {key:'email',name:'Resend email',bindings:['RESEND_API_KEY','RESEND_FROM_EMAIL'],purpose:'Verification and transactional email; sender domain must be verified'},
     {key:'ai',name:'OpenAI',bindings:['OPENAI_API_KEY'],purpose:'AI-powered features and moderation workflows'},
     {key:'payments',name:'Flutterwave / Google Play Billing',bindings:[],purpose:'Payment checkout and subscription verification are not implemented yet; credentials alone cannot activate payments.'},
