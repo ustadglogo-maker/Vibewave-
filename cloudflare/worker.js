@@ -5,6 +5,7 @@ const allowedOrigins = new Set([
   "https://vibewave.app",
   "https://vibewave-staging.pages.dev",
   "https://cloudflare-migration.vibewave-staging.pages.dev",
+  "https://firebase-auth-migration-stag.vibewave-staging.pages.dev",
   "http://localhost:5173",
 ]);
 
