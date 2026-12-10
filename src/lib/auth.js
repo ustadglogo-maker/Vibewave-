@@ -67,7 +67,9 @@ function clearPendingProfile() {
 }
 
 
-async function provisionVerifiedUser(user) {
+const provisioningByUid = new Map()
+
+async function provisionVerifiedUserOnce(user) {
   await reload(user)
   if (!user.emailVerified) {
     throw new Error('Verify your email using the link we sent before continuing.')
@@ -81,6 +83,22 @@ async function provisionVerifiedUser(user) {
   try { window.localStorage.setItem(PROFILE_ID_KEY, JSON.stringify({ uid: user.uid, id: linked.id })) } catch {}
   clearPendingProfile()
   return result
+}
+
+// Firebase can notify its auth-state listener while the sign-in screen is also
+// provisioning the same account. Share one request per UID to avoid concurrent
+// profile creation and duplicate D1 inserts.
+function provisionVerifiedUser(user) {
+  const uid = user?.uid
+  if (!uid) return Promise.reject(new Error('A valid Firebase account is required.'))
+  const existing = provisioningByUid.get(uid)
+  if (existing) return existing
+  const pending = provisionVerifiedUserOnce(user)
+  provisioningByUid.set(uid, pending)
+  pending.finally(() => {
+    if (provisioningByUid.get(uid) === pending) provisioningByUid.delete(uid)
+  }).catch(() => {})
+  return pending
 }
 
 function storedProfileId(user) {
