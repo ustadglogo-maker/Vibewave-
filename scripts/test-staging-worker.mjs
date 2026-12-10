@@ -20,6 +20,9 @@ await check("/api/integrations/status", 200, (body) =>
   ) &&
   body.integrations.ai.provider === "cloudflare_workers_ai" &&
   body.integrations.ai.model === "@cf/meta/llama-guard-3-8b" &&
+  body.integrations.livekit.configured === true &&
+  body.integrations.ai.provider === "cloudflare_workers_ai" &&
+  body.integrations.ai.model === "@cf/meta/llama-guard-3-8b" &&
   !JSON.stringify(body).includes("SECRET")
 );
 const liveKitProbe = await fetch(new URL("/api/livekit/token", base), {
@@ -30,11 +33,11 @@ const liveKitProbe = await fetch(new URL("/api/livekit/token", base), {
   },
   body: JSON.stringify({ room: "staging-smoke-room" }),
 });
-if (![401, 503].includes(liveKitProbe.status)) {
-  const body = await liveKitProbe.json().catch(() => ({}));
-  throw new Error(`LiveKit token guard returned unexpected HTTP ${liveKitProbe.status}: ${JSON.stringify(body)}`);
+const liveKitProbeBody = await liveKitProbe.json().catch(() => ({}));
+if (liveKitProbe.status !== 401 || !/verified, active VibeWave account/i.test(liveKitProbeBody.error || "")) {
+  throw new Error(`LiveKit staging auth/config check failed: HTTP ${liveKitProbe.status}; body=${JSON.stringify(liveKitProbeBody)}`);
 }
-console.log(`PASS /api/livekit/token rejects unauthenticated smoke request -> HTTP ${liveKitProbe.status}`);
+console.log("PASS LiveKit credentials are configured and unauthenticated room-token requests are rejected");
 
 await check("/api/radio/stations", 200, (body) =>
   Array.isArray(body.stations) &&
