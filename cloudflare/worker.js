@@ -1142,7 +1142,7 @@ export default {
             livekit: { configured: Boolean(env.LIVEKIT_API_KEY && env.LIVEKIT_API_SECRET && env.LIVEKIT_URL) },
             email: { configured: Boolean(env.RESEND_API_KEY && env.RESEND_FROM_EMAIL) },
             ai: { configured: Boolean(env.AI && typeof env.AI.run === "function"), provider: "cloudflare_workers_ai", model: "@cf/meta/llama-guard-3-8b" },
-            payments: { configured: Boolean(env.PAYSTACK_SECRET_KEY || env.STRIPE_SECRET_KEY) },
+            payments: { configured: false, status: "not_implemented", provider: "flutterwave_and_google_play_billing" },
           },
         }, 200, origin);
       }
