@@ -36,7 +36,8 @@ test("Cloudflare Workers AI binding is reported as the moderation provider", asy
   assert.equal(body.integrations.ai.configured, true);
   assert.equal(body.integrations.ai.provider, "cloudflare_workers_ai");
   assert.equal(body.integrations.ai.model, "@cf/meta/llama-guard-3-8b");
-  assert.equal(body.integrations.livekit.configured, true);
+  assert.equal(body.integrations.livekit.configured, false);
+  assert.equal(body.integrations.livekit.status, "not_implemented");
   assert.equal(body.integrations.email.configured, true);
   assert.equal(body.integrations.payments.configured, false);
   assert.equal(body.integrations.payments.status, "not_implemented");
@@ -79,7 +80,7 @@ test("LiveKit token endpoint rejects untrusted origins", async () => {
   assert.equal(response.status, 403);
 });
 
-test("LiveKit token endpoint requires a valid active VibeWave session", async () => {
+test("LiveKit token endpoint stays disabled even without a VibeWave session", async () => {
   const { env } = makeEnv();
   env.LIVEKIT_API_KEY = "key";
   env.LIVEKIT_API_SECRET = "secret";
@@ -92,7 +93,8 @@ test("LiveKit token endpoint requires a valid active VibeWave session", async ()
     },
     body: JSON.stringify({ room: "public-room" }),
   }), env);
-  assert.equal(response.status, 401);
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).code, "LIVEKIT_NOT_IMPLEMENTED");
 });
 
 test("LiveKit token issuance stays disabled until room permissions and moderation are implemented", async () => {
@@ -114,7 +116,7 @@ test("LiveKit token issuance stays disabled until room permissions and moderatio
   assert.equal(JSON.stringify(body).includes("test-secret-value"), false);
 });
 
-test("LiveKit rejects legacy non-Firebase JWTs after the Firebase-only auth cutover", async () => {
+test("LiveKit remains disabled for legacy non-Firebase JWTs", async () => {
   const { env } = makeEnv();
   env.LIVEKIT_API_KEY = "test-key";
   env.LIVEKIT_API_SECRET = "test-secret-value";
@@ -133,10 +135,11 @@ test("LiveKit rejects legacy non-Firebase JWTs after the Firebase-only auth cuto
     },
     body: JSON.stringify({ room: "legacy-user-room" }),
   }), env);
-  assert.equal(response.status, 401);
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).code, "LIVEKIT_NOT_IMPLEMENTED");
 });
 
-test("LiveKit token endpoint reports missing credentials without leaking details", async () => {
+test("LiveKit token endpoint reports disabled status without leaking details", async () => {
   const { env } = makeEnv();
   const response = await worker.fetch(new Request("https://api.test/api/livekit/token", {
     method: "POST",
@@ -147,7 +150,7 @@ test("LiveKit token endpoint reports missing credentials without leaking details
     body: JSON.stringify({ room: "public-room" }),
   }), env);
   assert.equal(response.status, 503);
-  assert.match((await response.json()).error, /not configured/i);
+  assert.equal((await response.json()).code, "LIVEKIT_NOT_IMPLEMENTED");
 });
 
 test("health checks the D1 binding", async () => {
@@ -717,7 +720,7 @@ test("admin moderation decision is audited and requires a D1 administrator", asy
 
 
 
-test("LiveKit accepts a verified Firebase ID token only when it matches an active D1 account", async () => {
+test("LiveKit remains disabled even for a verified Firebase account", async () => {
   const { env, calls } = makeEnv();
   env.FIREBASE_PROJECT_ID = "vibewave-test";
   env.LIVEKIT_API_KEY = "firebase-test-key";
@@ -783,16 +786,15 @@ test("LiveKit accepts a verified Firebase ID token only when it matches an activ
       },
       body: JSON.stringify({ room: "firebase-room" }),
     }), env);
-    assert.equal(response.status, 200);
-    const body = await response.json();
-    assert.equal(body.server_url, env.LIVEKIT_URL);
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).code, "LIVEKIT_NOT_IMPLEMENTED");
     assert.equal(calls.length, 0);
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-test("Firebase ID tokens without verified email are rejected before D1 account linking", async () => {
+test("LiveKit stays disabled before attempting Firebase account linking", async () => {
   const { env } = makeEnv();
   env.FIREBASE_PROJECT_ID = "vibewave-test";
   env.LIVEKIT_API_KEY = "firebase-test-key";
@@ -837,7 +839,8 @@ test("Firebase ID tokens without verified email are rejected before D1 account l
       },
       body: JSON.stringify({ room: "firebase-room" }),
     }), env);
-    assert.equal(response.status, 401);
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).code, "LIVEKIT_NOT_IMPLEMENTED");
     assert.equal(databaseTouched, false);
   } finally {
     globalThis.fetch = originalFetch;
