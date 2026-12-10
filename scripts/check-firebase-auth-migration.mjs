@@ -27,7 +27,15 @@ for (const required of [
   'firebase_uid',
   'INSERT INTO users',
 ]) assert.ok(worker.includes(required), 'Cloudflare Worker is missing ' + required);
-assert.doesNotMatch(worker, /verifySupabaseAccessToken|SUPABASE_URL|SUPABASE_ANON_KEY|vw_lookup_firebase_profile|vw_check_firebase_username|FIREBASE_ADMIN_CLAIM_SECRET|internal\\/firebase-claims/i, 'The Worker must not contain legacy provider or external function bridges.');
+for (const forbidden of [
+  'verifySupabaseAccessToken',
+  'SUPABASE_URL',
+  'SUPABASE_ANON_KEY',
+  'vw_lookup_firebase_profile',
+  'vw_check_firebase_username',
+  'FIREBASE_ADMIN_CLAIM_SECRET',
+  'internal/firebase-claims',
+]) assert.ok(!worker.includes(forbidden), 'The Worker must not contain legacy provider or external function bridge: ' + forbidden);
 assert.match(worker, /async function requireAdmin/, 'The Worker must enforce administrator roles in D1.');
 assert.match(worker, /sign_in_second_factor === "totp"/, 'Administrator routes must require Firebase TOTP assurance.');
 
