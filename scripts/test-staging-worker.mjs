@@ -36,7 +36,12 @@ if (![401, 503].includes(liveKitProbe.status)) {
 }
 console.log(`PASS /api/livekit/token rejects unauthenticated smoke request -> HTTP ${liveKitProbe.status}`);
 
-await check("/api/radio/stations", 200, (body) => Array.isArray(body.stations));
+await check("/api/radio/stations", 200, (body) =>
+  Array.isArray(body.stations) &&
+  ["Afrobeats", "Gospel", "Talk"].every((genre) =>
+    body.stations.some((station) => station.genre === genre)
+  )
+);
 await check("/api/feed", 200, (body) => Array.isArray(body.data) && Array.isArray(body.items));
 await check("/api/feed?cursor=malformed", 400, (body) => body.error === "Invalid cursor");
 await check("/api/profiles/does-not-exist-vw-smoke", 404, (body) => body.error === "Profile not found");
