@@ -60,6 +60,37 @@ function decodeJwtPart(value) {
   return JSON.parse(new TextDecoder().decode(decodeBase64Url(value)));
 }
 
+async function createLiveKitToken({ apiKey, apiSecret, identity, name, room, role }) {
+  const now = Math.floor(Date.now() / 1000);
+  const header = base64Url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+  const payload = base64Url(JSON.stringify({
+    iss: apiKey,
+    sub: identity,
+    nbf: now - 5,
+    iat: now,
+    exp: now + 600,
+    name,
+    metadata: JSON.stringify({ role }),
+    video: {
+      roomJoin: true,
+      room,
+      canPublish: true,
+      canSubscribe: true,
+      canPublishData: true,
+    },
+  }));
+  const unsigned = header + "." + payload;
+  const signingKey = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(apiSecret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = await crypto.subtle.sign("HMAC", signingKey, new TextEncoder().encode(unsigned));
+  return unsigned + "." + base64Url(new Uint8Array(signature));
+}
+
 async function verifyFirebaseClaims(token, env) {
   const projectId = env.FIREBASE_PROJECT_ID || "vibewave-b97c1";
   const parts = token.split(".");
@@ -1110,7 +1141,12 @@ export default {
       if (url.pathname === "/api/integrations/status" && request.method === "GET") {
         return json({
           integrations: {
-            livekit: { configured: false, status: "not_implemented", reason: "Host authorization, room ownership, participant roles, moderation and abuse controls are not complete." },
+            livekit: {
+              configured: Boolean(env.LIVEKIT_API_KEY && env.LIVEKIT_API_SECRET && env.LIVEKIT_URL && /^wss:\/\//i.test(env.LIVEKIT_URL)),
+              status: env.LIVEKIT_API_KEY && env.LIVEKIT_API_SECRET && env.LIVEKIT_URL && /^wss:\/\//i.test(env.LIVEKIT_URL) ? "ready" : "not_configured",
+              provider: "livekit",
+              features: ["authenticated_rooms", "host_and_guest_roles", "audio_video", "host_end_room"],
+            },
             email: { configured: Boolean(env.RESEND_API_KEY && env.RESEND_FROM_EMAIL) },
             ai: { configured: Boolean(env.AI && typeof env.AI.run === "function"), provider: "cloudflare_workers_ai", model: "@cf/meta/llama-guard-3-8b" },
             payments: { configured: false, status: "not_implemented", provider: "flutterwave_and_google_play_billing" },
@@ -1190,10 +1226,88 @@ export default {
       }
       if (url.pathname === "/api/livekit/token" && request.method === "POST") {
         if (!isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required." }, 403, origin);
+        if (!env.LIVEKIT_API_KEY || !env.LIVEKIT_API_SECRET || !env.LIVEKIT_URL || !/^wss:\/\//i.test(env.LIVEKIT_URL)) {
+          return json({ error: "Live video is not configured on the VibeWave server yet.", code: "LIVEKIT_NOT_CONFIGURED" }, 503, origin);
+        }
+        const user = await authenticatedUser(request, env);
+        if (!user || user.account_status !== "active") return json({ error: "Sign in with a verified, active VibeWave account before joining a live room." }, 401, origin);
+        let input;
+        try {
+          const raw = await request.text();
+          if (raw.length > 4096) return json({ error: "Request is too large." }, 413, origin);
+          input = JSON.parse(raw || "{}");
+        } catch {
+          return json({ error: "Invalid JSON request." }, 400, origin);
+        }
+        const room = String(input?.room || "").trim();
+        const mode = String(input?.mode || "join");
+        if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{2,63}$/.test(room)) return json({ error: "Room names must contain 3–64 letters, numbers, underscores or hyphens." }, 400, origin);
+        if (mode !== "start" && mode !== "join") return json({ error: "Choose start or join for this live room." }, 400, origin);
+        let live = await env.DB.prepare("SELECT id, user_id, title, room_name FROM lives WHERE room_name = ? AND status = 'live' ORDER BY created_at DESC LIMIT 1").bind(room).first();
+        if (mode === "start") {
+          if (live && live.user_id !== user.id) return json({ error: "That room is already being hosted by another creator." }, 409, origin);
+          if (!live) {
+            const existingHostRoom = await env.DB.prepare("SELECT id, room_name FROM lives WHERE user_id = ? AND status = 'live' LIMIT 1").bind(user.id).first();
+            if (existingHostRoom) return json({ error: "You already have a live room running. End it before starting another." }, 409, origin);
+            const liveId = crypto.randomUUID();
+            await env.DB.prepare("INSERT INTO lives (id, user_id, title, room_name, status) VALUES (?, ?, ?, ?, 'live')").bind(liveId, user.id, room.replace(/[_-]+/g, " "), room).run();
+            live = await env.DB.prepare("SELECT id, user_id, title, room_name FROM lives WHERE id = ? AND status = 'live' LIMIT 1").bind(liveId).first();
+          }
+        } else if (!live) {
+          return json({ error: "That live room is not running. Ask its host to start it first." }, 404, origin);
+        }
+        if (!live || live.user_id !== user.id && mode === "start") return json({ error: "Could not securely establish room ownership." }, 409, origin);
+        const role = live.user_id === user.id ? "host" : "participant";
+        const token = await createLiveKitToken({
+          apiKey: env.LIVEKIT_API_KEY,
+          apiSecret: env.LIVEKIT_API_SECRET,
+          identity: user.id,
+          name: String(user.full_name || user.username || "VibeWave creator").slice(0, 96),
+          room,
+          role,
+        });
         return json({
-          error: "Live video is temporarily unavailable while room ownership, host and participant permissions, moderation and abuse protections are completed.",
-          code: "LIVEKIT_NOT_IMPLEMENTED",
-        }, 503, origin);
+          server_url: env.LIVEKIT_URL.replace(/\/+$/, ""),
+          token,
+          room,
+          room_id: live.id,
+          role,
+          expires_in: 600,
+        }, 200, origin);
+      }
+      if (url.pathname === "/api/livekit/end" && request.method === "POST") {
+        if (!isAllowedOrigin(origin)) return json({ error: "A trusted VibeWave origin is required." }, 403, origin);
+        if (!env.LIVEKIT_API_KEY || !env.LIVEKIT_API_SECRET || !env.LIVEKIT_URL || !/^wss:\/\//i.test(env.LIVEKIT_URL)) {
+          return json({ error: "Live video is not configured on the VibeWave server yet.", code: "LIVEKIT_NOT_CONFIGURED" }, 503, origin);
+        }
+        const user = await authenticatedUser(request, env);
+        if (!user || user.account_status !== "active") return json({ error: "Sign in with a verified, active VibeWave account." }, 401, origin);
+        let input;
+        try { input = await request.json(); } catch { return json({ error: "Invalid JSON request." }, 400, origin); }
+        const room = String(input?.room || "").trim();
+        if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{2,63}$/.test(room)) return json({ error: "Invalid live room name." }, 400, origin);
+        const live = await env.DB.prepare("SELECT id, user_id FROM lives WHERE room_name = ? AND status = 'live' ORDER BY created_at DESC LIMIT 1").bind(room).first();
+        if (!live) return json({ ended: true, already_ended: true }, 200, origin);
+        if (live.user_id !== user.id) return json({ error: "Only the room host can end this live room." }, 403, origin);
+        const serverUrl = env.LIVEKIT_URL.replace(/^wss:/i, "https:").replace(/\/+$/, "");
+        let liveKitResponse;
+        try {
+          liveKitResponse = await fetch(serverUrl + "/twirp/livekit.RoomService/DeleteRoom", {
+            method: "POST",
+            headers: {
+              Authorization: "Basic " + btoa(env.LIVEKIT_API_KEY + ":" + env.LIVEKIT_API_SECRET),
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ room }),
+          });
+        } catch {
+          return json({ error: "Could not reach LiveKit to end the room. You are still connected; please retry." }, 502, origin);
+        }
+        if (!liveKitResponse.ok && liveKitResponse.status !== 404) {
+          return json({ error: "LiveKit could not end the room. Please retry." }, 502, origin);
+        }
+        await env.DB.prepare("UPDATE lives SET status = 'ended' WHERE id = ? AND user_id = ? AND status = 'live'").bind(live.id, user.id).run();
+        return json({ ended: true, room }, 200, origin);
       }
       if (url.pathname === "/api/public/settings" && request.method === "GET") {
         const result = await env.DB.prepare("SELECT setting_key, setting_value FROM platform_settings WHERE setting_key IN (?, ?, ?, ?, ?, ?, ?)").bind(...PUBLIC_SETTING_KEYS).all();
