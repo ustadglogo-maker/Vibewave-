@@ -154,6 +154,22 @@ export const cloudflareApi = {
       body: JSON.stringify({ room }),
     });
   },
+  getMyChats: ({ accessToken }) => request("/api/me/chats", {
+    headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
+  }),
+  startChat: ({ username, accessToken }) => request("/api/chats", {
+    method: "POST",
+    headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
+    body: JSON.stringify({ username }),
+  }),
+  getChatMessages: ({ chatId, accessToken, limit = 50 }) => request("/api/chats/" + encodeURIComponent(chatId) + "/messages?limit=" + encodeURIComponent(limit), {
+    headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
+  }),
+  sendChatMessage: ({ chatId, body, accessToken }) => request("/api/chats/" + encodeURIComponent(chatId) + "/messages", {
+    method: "POST",
+    headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
+    body: JSON.stringify({ body }),
+  }),
   getPublicSettings: () => request("/api/public/settings"),
   getRadioStations: () => request("/api/radio/stations"),
   getPublicProfile: (username) => {
