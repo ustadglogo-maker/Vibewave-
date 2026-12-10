@@ -667,7 +667,7 @@ function IntegrationStatusPanel(){
     {key:'livekit',name:'LiveKit video and audio',bindings:['LIVEKIT_API_KEY','LIVEKIT_API_SECRET','LIVEKIT_URL'],purpose:'Live rooms, camera, microphone and participant media'},
     {key:'email',name:'Resend email',bindings:['RESEND_API_KEY','RESEND_FROM_EMAIL'],purpose:'Verification and transactional email; sender domain must be verified'},
     {key:'ai',name:'OpenAI',bindings:['OPENAI_API_KEY'],purpose:'AI-powered features and moderation workflows'},
-    {key:'payments',name:'Payment provider',bindings:['PAYSTACK_SECRET_KEY or STRIPE_SECRET_KEY'],purpose:'Checkout and verified payment processing; provider-specific flows still need implementation'},
+    {key:'payments',name:'Flutterwave / Google Play Billing',bindings:[],purpose:'Payment checkout and subscription verification are not implemented yet; credentials alone cannot activate payments.'},
   ]
   return <div className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm font-semibold">Provider configuration</p><p className="mt-1 text-xs text-zinc-400">Only readiness is shown here. Secret values are never displayed or stored in the browser.</p></div><button onClick={load} disabled={loading} className="rounded-full bg-white/10 px-3 py-2 text-xs disabled:opacity-50">{loading?'Checking…':'Refresh status'}</button></div>
@@ -676,10 +676,9 @@ function IntegrationStatusPanel(){
       {providers.map(provider=>{
         const ready=integrations?.[provider.key]?.configured===true
         return <div key={provider.key} className="rounded-2xl border border-white/10 bg-white/[.04] p-4">
-          <div className="flex items-center justify-between gap-2"><b className="text-sm">{provider.name}</b><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${ready?'bg-green-500/15 text-green-300':'bg-amber-500/15 text-amber-200'}`}>{loading?'CHECKING':ready?'CONFIGURED':'MISSING KEYS'}</span></div>
+          <div className="flex items-center justify-between gap-2"><b className="text-sm">{provider.name}</b><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${ready?'bg-green-500/15 text-green-300':'bg-amber-500/15 text-amber-200'}`}>{loading?'CHECKING':integrations?.[provider.key]?.status==='not_implemented'?'NOT IMPLEMENTED':ready?'CONFIGURED':'MISSING KEYS'}</span></div>
           <p className="mt-2 text-xs text-zinc-400">{provider.purpose}</p>
-          <p className="mt-3 text-[10px] uppercase tracking-wide text-zinc-500">Required bindings</p>
-          <div className="mt-1 flex flex-wrap gap-1.5">{provider.bindings.map(name=><code key={name} className="rounded bg-black/30 px-2 py-1 text-[10px] text-violet-200">{name}</code>)}</div>
+          {provider.bindings.length>0&&<><p className="mt-3 text-[10px] uppercase tracking-wide text-zinc-500">Required bindings</p><div className="mt-1 flex flex-wrap gap-1.5">{provider.bindings.map(name=><code key={name} className="rounded bg-black/30 px-2 py-1 text-[10px] text-violet-200">{name}</code>)}</div></>}
         </div>
       })}
     </div>
