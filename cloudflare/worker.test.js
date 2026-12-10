@@ -36,8 +36,8 @@ test("Cloudflare Workers AI binding is reported as the moderation provider", asy
   assert.equal(body.integrations.ai.configured, true);
   assert.equal(body.integrations.ai.provider, "cloudflare_workers_ai");
   assert.equal(body.integrations.ai.model, "@cf/meta/llama-guard-3-8b");
-  assert.equal(body.integrations.livekit.configured, false);
-  assert.equal(body.integrations.livekit.status, "not_implemented");
+  assert.equal(body.integrations.livekit.configured, true);
+  assert.equal(body.integrations.livekit.status, "ready");
   assert.equal(body.integrations.email.configured, true);
   assert.equal(body.integrations.payments.configured, false);
   assert.equal(body.integrations.payments.status, "not_implemented");
@@ -80,7 +80,7 @@ test("LiveKit token endpoint rejects untrusted origins", async () => {
   assert.equal(response.status, 403);
 });
 
-test("LiveKit token endpoint stays disabled even without a VibeWave session", async () => {
+test("LiveKit token endpoint requires a verified VibeWave session", async () => {
   const { env } = makeEnv();
   env.LIVEKIT_API_KEY = "key";
   env.LIVEKIT_API_SECRET = "secret";
@@ -93,11 +93,11 @@ test("LiveKit token endpoint stays disabled even without a VibeWave session", as
     },
     body: JSON.stringify({ room: "public-room" }),
   }), env);
-  assert.equal(response.status, 503);
-  assert.equal((await response.json()).code, "LIVEKIT_NOT_IMPLEMENTED");
+  assert.equal(response.status, 401);
+  assert.match((await response.json()).error, /verified, active VibeWave account/);
 });
 
-test("LiveKit token issuance stays disabled until room permissions and moderation are implemented", async () => {
+test("LiveKit token endpoint requires authentication before issuing room access", async () => {
   const { env } = makeEnv();
   env.LIVEKIT_API_KEY = "test-key";
   env.LIVEKIT_API_SECRET = "test-secret-value";
@@ -110,13 +110,13 @@ test("LiveKit token issuance stays disabled until room permissions and moderatio
     },
     body: JSON.stringify({ room: "creator-room" }),
   }), env);
-  assert.equal(response.status, 503);
+  assert.equal(response.status, 401);
   const body = await response.json();
-  assert.equal(body.code, "LIVEKIT_NOT_IMPLEMENTED");
+  assert.match(body.error, /verified, active VibeWave account/);
   assert.equal(JSON.stringify(body).includes("test-secret-value"), false);
 });
 
-test("LiveKit remains disabled for legacy non-Firebase JWTs", async () => {
+test("LiveKit rejects legacy non-Firebase JWTs", async () => {
   const { env } = makeEnv();
   env.LIVEKIT_API_KEY = "test-key";
   env.LIVEKIT_API_SECRET = "test-secret-value";
@@ -135,11 +135,11 @@ test("LiveKit remains disabled for legacy non-Firebase JWTs", async () => {
     },
     body: JSON.stringify({ room: "legacy-user-room" }),
   }), env);
-  assert.equal(response.status, 503);
-  assert.equal((await response.json()).code, "LIVEKIT_NOT_IMPLEMENTED");
+  assert.equal(response.status, 401);
+  assert.match((await response.json()).error, /verified, active VibeWave account/);
 });
 
-test("LiveKit token endpoint reports disabled status without leaking details", async () => {
+test("LiveKit token endpoint reports unconfigured status without leaking details", async () => {
   const { env } = makeEnv();
   const response = await worker.fetch(new Request("https://api.test/api/livekit/token", {
     method: "POST",
@@ -150,7 +150,7 @@ test("LiveKit token endpoint reports disabled status without leaking details", a
     body: JSON.stringify({ room: "public-room" }),
   }), env);
   assert.equal(response.status, 503);
-  assert.equal((await response.json()).code, "LIVEKIT_NOT_IMPLEMENTED");
+  assert.equal((await response.json()).code, "LIVEKIT_NOT_CONFIGURED");
 });
 
 test("health checks the D1 binding", async () => {
@@ -805,7 +805,7 @@ test("LiveKit remains disabled even for a verified Firebase account", async () =
   }
 });
 
-test("LiveKit stays disabled before attempting Firebase account linking", async () => {
+test("LiveKit rejects unverified Firebase accounts before touching D1", async () => {
   const { env } = makeEnv();
   env.FIREBASE_PROJECT_ID = "vibewave-test";
   env.LIVEKIT_API_KEY = "firebase-test-key";
@@ -850,8 +850,8 @@ test("LiveKit stays disabled before attempting Firebase account linking", async 
       },
       body: JSON.stringify({ room: "firebase-room" }),
     }), env);
-    assert.equal(response.status, 503);
-    assert.equal((await response.json()).code, "LIVEKIT_NOT_IMPLEMENTED");
+    assert.equal(response.status, 401);
+    assert.match((await response.json()).error, /verified, active VibeWave account/);
     assert.equal(databaseTouched, false);
   } finally {
     globalThis.fetch = originalFetch;
