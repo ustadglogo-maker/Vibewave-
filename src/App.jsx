@@ -26,7 +26,7 @@ function Footer(){
  const tagline=settings.brand?.tagline||'Watch. Listen. Create. Connect.';
  return <footer className="border-t border-white/10 px-4 pb-24 pt-12"><div className="mx-auto grid max-w-7xl gap-10 sm:grid-cols-2 lg:grid-cols-4"><div><Brand/><p className="muted mt-4 max-w-xs text-sm">VibeWave is proudly owned and operated by USTADg Global Services. {tagline}</p></div><div><b>Explore</b><div className="mt-4 grid gap-3 text-sm muted"><Link to="/app">Open VibeWave</Link><Link to="/app/radio">Radio</Link><Link to="/app/live">Go Live</Link><Link to="/app/how-it-works">How it works</Link></div></div><div><b>Company & policies</b><div className="mt-4 grid gap-3 text-sm muted"><Link to="/about">About USTADg Global Services</Link><Link to="/privacy">Privacy Policy</Link><Link to="/terms">Terms of Service</Link><Link to="/guidelines">Community Guidelines</Link><a href={`mailto:${support}`}>Contact support</a></div></div><div><b>Get in touch</b><p className="muted mt-4 text-sm">Support and enquiries</p><a className="mt-2 inline-block text-sm text-purple-300" href={`mailto:${support}`}>{support}</a><p className="muted mt-5 text-xs">{companySite}<br/>{appSite}</p></div></div><div className="mx-auto mt-10 max-w-7xl border-t border-white/10 pt-6 text-xs muted">© 2026 USTADg Global Services. All Rights Reserved.</div></footer>
 }
-function HomePage(){return <><Header/><main><section className="relative overflow-hidden"><div className="pointer-events-none absolute -right-24 top-0 h-96 w-96 rounded-full bg-purple-700/20 blur-3xl"/><div className="mx-auto max-w-7xl px-4 py-20 md:py-28"><div className="max-w-3xl"><div className="mb-5 inline-flex items-center gap-2 rounded-full border border-purple-400/30 bg-purple-500/10 px-3 py-2 text-xs text-purple-200"><Sparkles size={14}/> USTADg Global Services</div><h1 className="text-5xl font-black leading-[1.04] tracking-tight sm:text-7xl">VibeWave — <span className="text-purple-400">your world,</span> your wave.</h1><p className="gold mt-5 text-lg font-bold">Watch. Listen. Create. Connect.</p><p className="muted mt-5 max-w-2xl text-lg">A creative community for videos, photos and radio. Share your posts with the community and connect with creators worldwide.</p><div className="mt-8 flex flex-wrap gap-3"><Link className="btn-gold inline-flex items-center gap-2" to="/app">Open VibeWave <ChevronRight size={18}/></Link><Link className="rounded-full border border-white/20 px-5 py-3 font-semibold" to="/auth">Create account</Link></div></div></div></section><section className="bg-white/[.02] px-4 py-16"><div className="mx-auto grid max-w-7xl gap-4 sm:grid-cols-2 lg:grid-cols-3">{[['Videos & photos','Share original videos and photos with the community.',Video],['Radio','Listen to active stations after real stream URLs are configured.',Radio],['Creator safety','Our safety tools help keep the community respectful and welcoming.',ShieldCheck],['Creator profile','Build a profile and manage your account.',CircleUserRound],['Wallet and payments','Wallet funding, transaction history and withdrawals will open after secure payment and ledger workflows are implemented.',Wallet],['Live experiences','LiveKit streaming is not enabled until its secure media service is configured.',Activity]].map(([t,d,I])=><div className="panel p-6" key={t}><I className="gold" size={25}/><h3 className="mt-4 text-lg font-bold">{t}</h3><p className="muted mt-2 text-sm">{d}</p></div>)}</div></section><section className="mx-auto max-w-7xl px-4 py-16"><div className="panel p-7"><h2 className="text-2xl font-black">About VibeWave</h2><p className="muted mt-3 leading-7">VibeWave is proudly owned and operated by USTADg Global Services. A clean, safe, family-friendly platform. Watch videos, listen to radio, create and connect.</p><p className="muted mt-3 text-sm">VibeWave is built to help creators share, connect and grow in a welcoming community.</p><Link to="/about" className="mt-4 inline-flex text-sm text-purple-300">About the company <ChevronRight size={15}/></Link></div></section></main><Footer/></>}
+function HomePage(){return <><Header/><main><section className="relative overflow-hidden"><div className="pointer-events-none absolute -right-24 top-0 h-96 w-96 rounded-full bg-purple-700/20 blur-3xl"/><div className="mx-auto max-w-7xl px-4 py-20 md:py-28"><div className="max-w-3xl"><div className="mb-5 inline-flex items-center gap-2 rounded-full border border-purple-400/30 bg-purple-500/10 px-3 py-2 text-xs text-purple-200"><Sparkles size={14}/> USTADg Global Services</div><h1 className="text-5xl font-black leading-[1.04] tracking-tight sm:text-7xl">VibeWave — <span className="text-purple-400">your world,</span> your wave.</h1><p className="gold mt-5 text-lg font-bold">Watch. Listen. Create. Connect.</p><p className="muted mt-5 max-w-2xl text-lg">A creative community for videos, photos and radio. Share your posts with the community and connect with creators worldwide.</p><div className="mt-8 flex flex-wrap gap-3"><Link className="btn-gold inline-flex items-center gap-2" to="/app">Open VibeWave <ChevronRight size={18}/></Link><Link className="rounded-full border border-white/20 px-5 py-3 font-semibold" to="/auth">Create account</Link></div></div></div></section><section className="bg-white/[.02] px-4 py-16"><div className="mx-auto grid max-w-7xl gap-4 sm:grid-cols-2 lg:grid-cols-3">{[['Videos & photos','Share original videos and photos with the community.',Video],['Radio','Listen to active stations after real stream URLs are configured.',Radio],['Creator safety','Our safety tools help keep the community respectful and welcoming.',ShieldCheck],['Creator profile','Build a profile and manage your account.',CircleUserRound],['Wallet and payments','Wallet funding, transaction history and withdrawals will open after secure payment and ledger workflows are implemented.',Wallet],['Live experiences','Start or join real-time audio and video rooms powered by LiveKit.',Activity]].map(([t,d,I])=><div className="panel p-6" key={t}><I className="gold" size={25}/><h3 className="mt-4 text-lg font-bold">{t}</h3><p className="muted mt-2 text-sm">{d}</p></div>)}</div></section><section className="mx-auto max-w-7xl px-4 py-16"><div className="panel p-7"><h2 className="text-2xl font-black">About VibeWave</h2><p className="muted mt-3 leading-7">VibeWave is proudly owned and operated by USTADg Global Services. A clean, safe, family-friendly platform. Watch videos, listen to radio, create and connect.</p><p className="muted mt-3 text-sm">VibeWave is built to help creators share, connect and grow in a welcoming community.</p><Link to="/about" className="mt-4 inline-flex text-sm text-purple-300">About the company <ChevronRight size={15}/></Link></div></section></main><Footer/></>}
 function HeartIcon(){return <span className="text-xl text-pink-400">♥</span>}
 function Stat({icon:Icon,title,text}){return <div className="flex items-center gap-4"><div className="grid h-12 w-12 place-items-center rounded-2xl bg-purple-500/15 text-purple-300"><Icon/></div><div><b>{title}</b><p className="muted text-sm">{text}</p></div></div>}
 function SectionTitle({eyebrow,title}){return <div><p className="gold text-xs font-bold uppercase tracking-[.2em]">{eyebrow}</p><h2 className="mt-3 text-3xl font-black sm:text-4xl">{title}</h2></div>}
@@ -143,6 +143,7 @@ function LivePage(){
   const [participants,setParticipants]=useState(0)
   const [micEnabled,setMicEnabled]=useState(true)
   const [cameraEnabled,setCameraEnabled]=useState(true)
+  const [isHost,setIsHost]=useState(false)
   const [notice,setNotice]=useState('')
   const videoGridRef=useRef(null)
   const roomRef=useRef(null)
@@ -157,16 +158,25 @@ function LivePage(){
   },[])
 
   const leaveRoom=async()=>{
-    const current=roomRef.current
-    roomRef.current=null
-    if(current)await current.disconnect()
-    if(videoGridRef.current)videoGridRef.current.replaceChildren()
-    setConnected(false)
-    setParticipants(0)
-    setNotice('You have left the live room.')
+    const wasHost=isHost
+    try{
+      if(wasHost){
+        const {data:{session},error:sessionError}=await getSession()
+        if(sessionError||!session?.access_token)throw new Error('Your session expired. Sign in again to end this live room.')
+        await cloudflareApi.endLiveKitRoom({room:roomName.trim(),accessToken:session.access_token})
+      }
+      const current=roomRef.current
+      roomRef.current=null
+      if(current)await current.disconnect()
+      if(videoGridRef.current)videoGridRef.current.replaceChildren()
+      setConnected(false)
+      setParticipants(0)
+      setIsHost(false)
+      setNotice(wasHost?'Your live room has ended.':'You have left the live room.')
+    }catch(error){setNotice(error.message||'Could not leave the live room.')}
   }
 
-  const joinRoom=async()=>{
+  const joinRoom=async(mode='join')=>{
     if(joining||connected)return
     const safeRoom=roomName.trim()
     if(!/^[a-zA-Z0-9_-]{3,64}$/.test(safeRoom)){setNotice('Use 3–64 letters, numbers, underscores or hyphens for the room name.');return}
@@ -176,22 +186,22 @@ function LivePage(){
 
       const {data:{session},error:sessionError}=await getSession()
       if(sessionError||!session?.access_token)throw new Error('Please sign in to VibeWave before joining a live room.')
-      const credentials=await cloudflareApi.createLiveKitToken({room:safeRoom,accessToken:session.access_token})
+      const credentials=await cloudflareApi.createLiveKitToken({room:safeRoom,mode,accessToken:session.access_token})
       const {Room,RoomEvent,Track}=await import('livekit-client')
       candidate=new Room({adaptiveStream:true,dynacast:true})
       candidate.on(RoomEvent.TrackSubscribed,(track,publication,participant)=>{
-        if(track.kind!==Track.Kind.Video||!videoGridRef.current)return
+        if(!videoGridRef.current)return
         const element=track.attach()
         element.autoplay=true
         element.playsInline=true
-        element.className='h-full w-full rounded-xl object-cover'
+        element.className=track.kind===Track.Kind.Video?'h-full w-full rounded-xl object-cover':'hidden'
         element.dataset.participant=participant.identity
         videoGridRef.current.appendChild(element)
       })
       candidate.on(RoomEvent.TrackUnsubscribed,track=>track.detach().forEach(element=>element.remove()))
       candidate.on(RoomEvent.ParticipantConnected,()=>setParticipants(candidate.remoteParticipants.size+1))
       candidate.on(RoomEvent.ParticipantDisconnected,()=>setParticipants(candidate.remoteParticipants.size+1))
-      candidate.on(RoomEvent.Disconnected,()=>{roomRef.current=null;setConnected(false);setParticipants(0)})
+      candidate.on(RoomEvent.Disconnected,()=>{roomRef.current=null;setConnected(false);setParticipants(0);setIsHost(false)})
       await candidate.connect(credentials.server_url,credentials.token)
       await candidate.localParticipant.setMicrophoneEnabled(true)
       await candidate.localParticipant.setCameraEnabled(true)
@@ -207,7 +217,8 @@ function LivePage(){
       setConnected(true)
       setParticipants(candidate.remoteParticipants.size+1)
       setMicEnabled(true);setCameraEnabled(true)
-      setNotice('Connected to the live room. Allow camera and microphone access when your browser asks.')
+      setIsHost(credentials.role==='host')
+      setNotice(credentials.role==='host'?'Your live room is running. Share the room name with people you want to invite.':'You joined the live room. Allow camera and microphone access when your browser asks.')
     }catch(error){
       if(candidate)await candidate.disconnect().catch(()=>{})
       setNotice(error.message||'Could not join the live room.')
@@ -230,24 +241,24 @@ function LivePage(){
     <Card title="VibeWave LiveKit rooms">
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div><p className="font-semibold">Live video and audio</p><p className="mt-1 text-xs text-zinc-400">LiveKit powers real-time rooms. Your VibeWave account is used to authorize room access.</p></div>
+          <div><p className="font-semibold">Live video and audio</p><p className="mt-1 text-xs text-zinc-400">Start a room as host, or join a room that a creator has already started. Your verified VibeWave account controls access.</p></div>
           <span className={`rounded-full px-3 py-1 text-xs font-semibold ${connected?'bg-green-500/15 text-green-300':'bg-white/10 text-zinc-300'}`}>{connected?'CONNECTED':checking?'CHECKING':liveKitConfigured?'READY TO CONNECT':'NOT IMPLEMENTED'}</span>
         </div>
         <label className="block text-sm text-zinc-300">Room name
           <input value={roomName} onChange={event=>setRoomName(event.target.value)} disabled={connected||joining} maxLength={64} className="mt-2 w-full rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-white outline-none focus:border-purple-400" placeholder="vibewave-live"/>
         </label>
-        {!liveKitConfigured&&<div className="rounded-xl border border-yellow-500/20 bg-yellow-500/5 p-3 text-sm text-yellow-100">Live video is not available yet. Room ownership, host and guest permissions, moderation and abuse protections must be completed before anyone can join.</div>}
+        {!liveKitConfigured&&!checking&&<div className="rounded-xl border border-yellow-500/20 bg-yellow-500/5 p-3 text-sm text-yellow-100">Live video is not configured on the server yet. Ask the administrator to check the LiveKit credentials in Cloudflare.</div>}
         <div ref={videoGridRef} className="grid min-h-64 grid-cols-1 gap-3 overflow-hidden rounded-2xl border border-white/10 bg-black/50 p-2 sm:grid-cols-2"/>
-        {connected&&<div className="text-xs text-zinc-400">{participants} participant{participants===1?'':'s'} in this room</div>}
+        {connected&&<div className="text-xs text-zinc-400">{participants} participant{participants===1?'':'s'} in this room · {isHost?'You are the host':'You are a participant'}</div>}
         <div className="flex flex-wrap gap-2">
-          {!connected?<button onClick={joinRoom} disabled={checking||!liveKitConfigured||joining} className="rounded-xl bg-purple-600 px-5 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">{joining?'Connecting…':'Join live room'}</button>:<>
+          {!connected?<><button onClick={()=>joinRoom('start')} disabled={checking||!liveKitConfigured||joining} className="rounded-xl bg-purple-600 px-5 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">{joining?'Connecting…':'Start live room'}</button><button onClick={()=>joinRoom('join')} disabled={checking||!liveKitConfigured||joining} className="rounded-xl border border-white/15 px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">Join existing room</button></>:<>
             <button onClick={toggleMicrophone} className="rounded-xl border border-white/15 px-4 py-3 text-sm text-white">{micEnabled?'Mute microphone':'Unmute microphone'}</button>
             <button onClick={toggleCamera} className="rounded-xl border border-white/15 px-4 py-3 text-sm text-white">{cameraEnabled?'Turn camera off':'Turn camera on'}</button>
-            <button onClick={leaveRoom} className="rounded-xl bg-red-600 px-4 py-3 text-sm font-bold text-white">Leave room</button>
+            <button onClick={leaveRoom} className="rounded-xl bg-red-600 px-4 py-3 text-sm font-bold text-white">{isHost?'End live room':'Leave room'}</button>
           </>}
         </div>
         {notice&&<p role="status" className="rounded-xl bg-white/5 p-3 text-sm text-zinc-300">{notice}</p>}
-        <p className="text-xs text-zinc-500">Room access is issued by the VibeWave API and expires after 10 minutes. Chat, gifts, recording and host moderation are not enabled in this first LiveKit connection.</p>
+        <p className="text-xs text-zinc-500">Room access is issued by the VibeWave API and expires after 10 minutes. Hosts can end their room; participants can leave at any time. Chat, gifts, recording and in-room moderation are not enabled yet.</p>
       </div>
     </Card>
   </>
@@ -664,7 +675,7 @@ function IntegrationStatusPanel(){
   }
   useEffect(()=>{load()},[])
   const providers=[
-    {key:'livekit',name:'LiveKit video and audio',bindings:[],purpose:'Live rooms are not enabled until room ownership, host/guest roles, participant permissions, moderation and abuse protections are implemented.'},
+    {key:'livekit',name:'LiveKit video and audio',bindings:['LIVEKIT_API_KEY','LIVEKIT_API_SECRET','LIVEKIT_URL'],purpose:'Authenticated audio/video rooms with host and participant roles. Room chat, recording and in-room moderation are not enabled yet.'},
     {key:'email',name:'Resend email',bindings:['RESEND_API_KEY','RESEND_FROM_EMAIL'],purpose:'Verification and transactional email; sender domain must be verified'},
     {key:'ai',name:'OpenAI',bindings:['OPENAI_API_KEY'],purpose:'AI-powered features and moderation workflows'},
     {key:'payments',name:'Flutterwave / Google Play Billing',bindings:[],purpose:'Payment checkout and subscription verification are not implemented yet; credentials alone cannot activate payments.'},
