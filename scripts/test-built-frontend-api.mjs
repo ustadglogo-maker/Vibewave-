@@ -20,17 +20,24 @@ function walk(directory) {
 walk(root);
 
 const bundle = files.map(file => fs.readFileSync(file, "utf8")).join("\n");
-if (!bundle.includes(expected)) {
-  throw new Error(`Built JavaScript does not contain the configured API URL: ${expected}`);
-}
-
 const knownApiHosts = [
   "https://vibewave-api.chatza.workers.dev",
   "https://vibewave-api-staging.chatza.workers.dev",
 ];
-const present = knownApiHosts.filter(host => bundle.includes(host));
-if (present.length !== 1 || present[0] !== expected.replace(/\/$/, "")) {
-  throw new Error(`API environment mismatch. Expected only ${expected}; found: ${present.join(", ") || "no known VibeWave API host"}`);
-}
 
-console.log(`Built frontend API target verified: ${expected}`);
+if (expected === "same-origin") {
+  const present = knownApiHosts.filter(host => bundle.includes(host));
+  if (present.length !== 0) {
+    throw new Error(`Staging frontend must use the same-origin Pages proxy; direct API hosts found: ${present.join(", ")}`);
+  }
+  console.log("Built staging frontend verified: API requests use same-origin Pages proxy.");
+} else {
+  if (!bundle.includes(expected)) {
+    throw new Error(`Built JavaScript does not contain the configured API URL: ${expected}`);
+  }
+  const present = knownApiHosts.filter(host => bundle.includes(host));
+  if (present.length !== 1 || present[0] !== expected.replace(/\/$/, "")) {
+    throw new Error(`API environment mismatch. Expected only ${expected}; found: ${present.join(", ") || "no known VibeWave API host"}`);
+  }
+  console.log(`Built frontend API target verified: ${expected}`);
+}
