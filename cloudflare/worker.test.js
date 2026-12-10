@@ -1380,3 +1380,63 @@ test("Firebase TOTP admin can read Cloudflare dashboard and write audited featur
   } finally { globalThis.fetch = originalFetch; }
 });
 
+
+
+test("direct chat messages require membership and persist only authenticated text", async () => {
+  const { env } = makeEnv();
+  env.FIREBASE_PROJECT_ID = "vibewave-test";
+  const { token, jwk } = await makeVerifiedFirebaseTestToken({ uid: "chat-user-uid", email: "chat-user@example.test" });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => String(input).includes("securetoken@system.gserviceaccount.com")
+    ? new Response(JSON.stringify({ keys: [jwk] }), { status: 200 })
+    : new Response("unexpected URL", { status: 404 });
+  const writes = [];
+  const user = { id: "chat-user-id", username: "chatuser", full_name: "Chat User", account_status: "active" };
+  env.DB.prepare = sql => ({
+    bind: (...params) => ({
+      first: async () => {
+        if (sql.includes("WHERE email =") || sql.includes("WHERE id = ? AND firebase_uid")) return user;
+        if (sql.includes("FROM chat_members WHERE chat_id = ? AND user_id = ?")) return { ok: 1 };
+        if (sql.includes("SELECT user_id FROM chat_members")) return { user_id: "recipient-id" };
+        return null;
+      },
+      run: async () => { writes.push({ sql, params }); return { success: true, meta: { changes: 1 } }; },
+      all: async () => ({ results: [] }),
+    }),
+  });
+  try {
+    const response = await worker.fetch(new Request("https://api.test/api/chats/123e4567-e89b-12d3-a456-426614174000/messages", {
+      method: "POST",
+      headers: { Origin: "https://firebase-auth-migration-stag.vibewave-staging.pages.dev", Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      body: JSON.stringify({ body: "Hello from the staging chat test." }),
+    }), env);
+    assert.equal(response.status, 201);
+    const body = await response.json();
+    assert.equal(body.message.body, "Hello from the staging chat test.");
+    assert.ok(writes.some(entry => entry.sql.includes("INSERT INTO chat_messages") && entry.params.includes("Hello from the staging chat test.")));
+    assert.ok(writes.some(entry => entry.sql.includes("INSERT INTO user_notifications") && entry.params.includes("new_chat_message")));
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("direct chat message history is hidden from non-members", async () => {
+  const { env } = makeEnv();
+  env.FIREBASE_PROJECT_ID = "vibewave-test";
+  const { token, jwk } = await makeVerifiedFirebaseTestToken({ uid: "outsider-uid", email: "outsider@example.test" });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => String(input).includes("securetoken@system.gserviceaccount.com")
+    ? new Response(JSON.stringify({ keys: [jwk] }), { status: 200 })
+    : new Response("unexpected URL", { status: 404 });
+  const user = { id: "outsider-id", username: "outsider", full_name: "Outsider", account_status: "active" };
+  env.DB.prepare = sql => ({ bind: () => ({
+    first: async () => sql.includes("WHERE email =") || sql.includes("WHERE id = ? AND firebase_uid") ? user : null,
+    all: async () => ({ results: [{ id: "secret-message", body: "private" }] }),
+    run: async () => ({ success: true, meta: { changes: 1 } }),
+  }) });
+  try {
+    const response = await worker.fetch(new Request("https://api.test/api/chats/123e4567-e89b-12d3-a456-426614174000/messages", {
+      headers: { Origin: "https://firebase-auth-migration-stag.vibewave-staging.pages.dev", Authorization: "Bearer " + token },
+    }), env);
+    assert.equal(response.status, 404);
+    assert.match((await response.json()).error, /Chat not found/);
+  } finally { globalThis.fetch = originalFetch; }
+});
