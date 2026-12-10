@@ -11,7 +11,8 @@
     "test:migrations": "sh scripts/test-d1-migrations.sh",
     "test:staging": "node scripts/test-staging-worker.mjs",
     "test:schema-coverage": "node scripts/check-schema-coverage.mjs",
-    "test:firebase-auth-migration": "node scripts/check-firebase-auth-migration.mjs"
+    "test:firebase-auth-migration": "node scripts/check-firebase-auth-migration.mjs",
+    "test:frontend-api": "node scripts/test-built-frontend-api.mjs"
   },
   "dependencies": {
     "firebase": "^11.1.0",
