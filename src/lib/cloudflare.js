@@ -13,15 +13,23 @@ export const cloudflareApiUrl = () => {
 };
 
 async function request(path, options = {}) {
-  const response = await fetch(`${cloudflareApiUrl()}${path}`, {
-    ...options,
-    headers: {
-      Accept: "application/json",
-      ...(options.body ? { "Content-Type": "application/json" } : {}),
-      ...options.headers,
-    },
-    credentials: options.credentials || "omit",
-  });
+  let response;
+  try {
+    response = await fetch(`${cloudflareApiUrl()}${path}`, {
+      ...options,
+      headers: {
+        Accept: "application/json",
+        ...(options.body ? { "Content-Type": "application/json" } : {}),
+        ...options.headers,
+      },
+      credentials: options.credentials || "omit",
+    });
+  } catch (cause) {
+    const error = new Error(`Could not reach the VibeWave server (${path}). This is a network or browser-origin connection failure. Check your connection and retry. Original error: ${cause?.message || "Network request failed"}`);
+    error.cause = cause;
+    error.code = "VIBEWAVE_API_NETWORK_ERROR";
+    throw error;
+  }
 
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
