@@ -1165,6 +1165,7 @@ test("authenticated creator profile endpoint returns only the signed-in user's D
   env.FIREBASE_PROJECT_ID = "vibewave-test";
   const { token, jwk } = await makeVerifiedFirebaseTestToken({ email: "profile@example.test", uid: "firebase-profile-user", kid: "firebase-profile-read" });
   const user = mockProfileDatabase(env);
+  user.presence_visibility = "followers";
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response(JSON.stringify({ keys: [jwk] }), { status: 200 });
   try {
@@ -1177,6 +1178,7 @@ test("authenticated creator profile endpoint returns only the signed-in user's D
     assert.equal(body.profile.username, "profile_user");
     assert.equal(body.profile.followers, 12);
     assert.equal(body.profile.likes, 34);
+    assert.equal(body.profile.presence_visibility, "followers");
     assert.equal(user.firebase_uid, "firebase-profile-user");
   } finally {
     globalThis.fetch = originalFetch;
