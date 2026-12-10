@@ -401,6 +401,17 @@ test("CORS preflight allows the Cloudflare Pages staging frontend", async () => 
   assert.equal(response.headers.get("access-control-allow-origin"), "https://cloudflare-migration.vibewave-staging.pages.dev");
 });
 
+test("CORS preflight allows the Firebase auth migration staging frontend", async () => {
+  const { env } = makeEnv();
+  const origin = "https://firebase-auth-migration-stag.vibewave-staging.pages.dev";
+  const response = await worker.fetch(new Request("https://api.test/api/auth/provision", {
+    method: "OPTIONS", headers: { Origin: origin },
+  }), env);
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get("access-control-allow-origin"), origin);
+  assert.match(response.headers.get("access-control-allow-headers") || "", /Authorization/i);
+});
+
 test("CORS preflight allows the existing Render frontend", async () => {
   const { env } = makeEnv();
   const response = await worker.fetch(new Request("https://api.test/api/feed", {
