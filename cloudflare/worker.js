@@ -585,7 +585,7 @@ async function adminSaveSetting(env, admin, key, input) {
 }
 
 async function adminListStations(env) {
-  const result = await env.DB.prepare("SELECT id, name, country, stream_url, tier, genre, is_active FROM radio_stations ORDER BY COALESCE(country,''), name LIMIT 1000").all();
+  const result = await env.DB.prepare("SELECT id, name, country, stream_url, tier, genre, logo_url, listener_count, is_active FROM radio_stations ORDER BY COALESCE(country,''), name LIMIT 1000").all();
   return { stations: (result.results || []).map(row => ({ ...row, is_active: Boolean(row.is_active) })) };
 }
 
@@ -1251,7 +1251,7 @@ export default {
         return json({ settings }, 200, origin);
       }
       if (url.pathname === "/api/radio/stations" && request.method === "GET") {
-        const result = await env.DB.prepare("SELECT id, name, country, stream_url, tier, genre FROM radio_stations WHERE is_active = 1 ORDER BY name").all();
+        const result = await env.DB.prepare("SELECT id, name, country, stream_url, tier, genre, logo_url, listener_count FROM radio_stations WHERE is_active = 1 ORDER BY name").all();
         return json({ stations: result.results || [] }, 200, origin);
       }
       if (url.pathname === "/api/feed" && request.method === "GET") {
